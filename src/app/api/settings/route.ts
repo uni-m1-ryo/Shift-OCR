@@ -9,6 +9,10 @@ export function GET(req: Request) {
 }
 
 const settingsSchema = z.object({
+  google_calendar: z.object({
+    account_email: z.email(),
+    calendar_id: z.string().max(256),
+  }).nullish(),
   timezone: z.string(),
   half_day_end: z.string(),
   register_full_leave: z.boolean(),

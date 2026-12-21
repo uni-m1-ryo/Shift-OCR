@@ -69,10 +69,12 @@ export function classifyError(err: unknown): "retry" | "not_found" | "fatal" | "
   return "fatal";
 }
 
+export const GOOGLE_CONNECTION_EXPIRED = "Googleへの接続の期限が切れました。もう一度接続してください";
+
 function reason(err: unknown) {
   switch (statusOf(err)) {
     case 400: return "予定の内容が不正です";
-    case 401: return "ログインの期限が切れました。もう一度ログインしてください";
+    case 401: return GOOGLE_CONNECTION_EXPIRED;
     case 403: return "カレンダーへの権限がありません";
     default: return "予定を登録できませんでした";
   }

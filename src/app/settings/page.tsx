@@ -75,7 +75,11 @@ function BasicSettings({ initial }: { initial: Settings }) {
     if (errors.length) return setMessage(errors.join(" "));
     setBusy(true);
     try {
-      await getRepository().saveSettings(settings);
+      const repo = getRepository();
+      // 画面を開いた後に別タブで接続したカレンダーも引き継ぐ。
+      await repo.saveSettings(isMockCalendar() ? settings : {
+        ...settings, google_calendar: (await repo.getSettings()).google_calendar,
+      });
       setMessage("保存しました");
     } catch {
       setMessage("保存できません。ブラウザの保存設定を確認してください。");

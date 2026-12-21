@@ -73,6 +73,7 @@ export type SubLabelEffect = "full_leave" | "half_leave" | "holiday_pay" | "disp
 export type SubLabelRules = Record<string, SubLabelEffect>;
 
 export interface Settings {
+  google_calendar?: { account_email: string; calendar_id: string } | null;
   timezone: string; // 既定 "Asia/Tokyo"
   half_day_end: HHMM; // 既定 "13:00"
   register_full_leave: boolean; // ◎を終日の「有給」予定として登録するか

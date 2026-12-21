@@ -7,7 +7,9 @@ import type { Draft } from "@/domain/draft";
 import { buildEvents } from "@/domain/events";
 import { buildIcsWithReport } from "@/domain/ics";
 import type { ResolvedDay, Settings } from "@/domain/types";
-import { loadProgress, monthScheduleId, prepareSchedules, runExport, type ExportProgress } from "@/lib/export";
+import { authClient } from "@/lib/auth-client";
+import { GOOGLE_CONNECTION_EXPIRED, loadProgress, monthScheduleId, prepareSchedules, runExport, type ExportProgress } from "@/lib/export";
+import { connect, disconnect, preloadGoogle } from "@/lib/google-token";
 import { exportableDays } from "@/lib/review";
 import { getCalendarExporter, getDraftStore, getRepository, isMockCalendar } from "@/lib/services";
 
@@ -88,6 +90,7 @@ function Registration({ id }: { id: string }) {
           if (!cancelled) setError("履歴を保存できません。保存設定を確認して再読み込みしてください。");
         }
       }
+      if (!isMockCalendar()) return;
       try {
         const account = await getCalendarExporter().ensureCalendar();
         if (!cancelled) setEmail(account.accountEmail);
@@ -117,8 +120,17 @@ function Registration({ id }: { id: string }) {
     setError("");
     try {
       const result = await runExport({
-        draftId: id, days, settings, repo: getRepository(), exporter: getCalendarExporter(),
-        onProgress: setProgress, signal: controller.current.signal,
+        draftId: id, days, settings, repo: getRepository(), exporter: getCalendarExporter(settings.timezone),
+        onProgress: next => {
+          setProgress(next);
+          if (!isMockCalendar() && next.items.some(item => item.error === GOOGLE_CONNECTION_EXPIRED)) {
+            controller.current?.abort();
+            disconnect();
+            setEmail("");
+            setChecked(false);
+          }
+        },
+        signal: controller.current.signal,
       });
       setProgress(result);
       setResume(false);
@@ -166,6 +178,8 @@ function Registration({ id }: { id: string }) {
             <p role="status" className="font-bold text-teal-800">すべての予定を登録しました。</p>
             {saved && <button className={button} onClick={remove}>下書きを削除する</button>}
           </> : <>
+            {!isMockCalendar() && !email && !busy &&
+              <GoogleConnect timeZone={settings.timezone} onConnected={setEmail} />}
             <label><input type="checkbox" checked={checked} disabled={busy || !email}
               onChange={e => setChecked(e.target.checked)} /> このアカウントに登録する</label>
             <button className={primary} disabled={!checked || !email || busy} onClick={register}>
@@ -193,6 +207,34 @@ function Registration({ id }: { id: string }) {
       </section>}
     </div>
   );
+}
+
+function GoogleConnect({ timeZone, onConnected }: { timeZone: string; onConnected(email: string): void }) {
+  const { data, isPending } = authClient.useSession();
+  const [connecting, setConnecting] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(preloadGoogle, []);
+
+  async function handleConnect() {
+    setConnecting(true);
+    setFailed(false);
+    try {
+      await connect(data?.user.email);
+      const account = await getCalendarExporter(timeZone).ensureCalendar();
+      onConnected(account.accountEmail);
+    } catch {
+      setFailed(true);
+    } finally {
+      setConnecting(false);
+    }
+  }
+
+  return <>
+    <button className={primary} disabled={isPending || connecting} onClick={handleConnect}>
+      {connecting ? "接続中…" : "Googleカレンダーに接続"}
+    </button>
+    {failed && <p role="alert" className="text-red-800">接続できませんでした。もう一度接続してください。</p>}
+  </>;
 }
 
 function Download({ events, month }: { events: ReturnType<typeof buildEvents>; month: string }) {

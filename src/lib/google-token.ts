@@ -113,3 +113,11 @@ export function createGoogleToken(load = loadOAuth) {
 }
 
 export const { connect, isConnected, getToken, disconnect } = createGoogleToken();
+
+/**
+ * 接続ボタンを出すときに GIS を先に読み込んでおく。押してから読み込むと、
+ * ブラウザが「利用者の操作による」とみなす時間を過ぎ、ポップアップが止められることがある。
+ */
+export function preloadGoogle(): void {
+  loadOAuth().catch(() => undefined); // 失敗しても、押したときに読み込み直す
+}

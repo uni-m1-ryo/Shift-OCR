@@ -2,10 +2,12 @@
 // 保存先は端末またはサーバー。下書きは端末に保存する。
 // 画面からは必ずここを通して使い、アダプターを直接 new しない（差し替えをここ1か所にする）。
 import { LocalMockCalendar } from "@/adapters/calendar/local-mock";
+import { GoogleCalendarExporter } from "@/adapters/calendar/google";
+import { getToken } from "@/lib/google-token";
 import type { CalendarEventInput, CalendarExporter } from "@/ports/calendar";
 import { LocalRepository } from "@/adapters/repo/local";
 import { ServerRepository } from "@/adapters/repo/server-client";
-import { DEFAULT_SUB_LABEL_RULES } from "@/domain/defaultLegend";
+import { DEFAULT_SETTINGS, DEFAULT_SUB_LABEL_RULES } from "@/domain/defaultLegend";
 import type { Legend } from "@/domain/types";
 import { DraftStore, indexedDbBackend } from "@/lib/draft-store";
 import { syncLocalOwner as syncOwner } from "@/lib/account";
@@ -96,13 +98,20 @@ export function newId(): string {
 }
 
 let calendar: LocalMockCalendar | null = null;
-export const isMockCalendar = () => (process.env.NEXT_PUBLIC_CALENDAR_BACKEND ?? "mock") === "mock";
+export const isMockCalendar = () => process.env.NEXT_PUBLIC_CALENDAR_BACKEND !== "google";
 
-export function getCalendarExporter(): CalendarExporter & {
+export function getCalendarExporter(timeZone = DEFAULT_SETTINGS.timezone): CalendarExporter & {
   listEvents?(): CalendarEventInput[];
   clear?(): void;
 } {
   assertBrowser();
-  if (!isMockCalendar()) throw new Error("Googleカレンダーの登録は未実装です（M1はモック）");
+  if (!isMockCalendar()) {
+    const repo = getRepository();
+    return new GoogleCalendarExporter({
+      getToken, timeZone, fetch: window.fetch.bind(window),
+      loadRef: async () => (await repo.getSettings()).google_calendar ?? null,
+      saveRef: async ref => repo.saveSettings({ ...await repo.getSettings(), google_calendar: ref }),
+    });
+  }
   return (calendar ??= new LocalMockCalendar(window.localStorage));
 }

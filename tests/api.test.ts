@@ -110,6 +110,28 @@ it("本人の設定を取得し、型と設定値を検証して保存する", a
   expect(repo.saveSettings).toHaveBeenCalledWith(config);
 });
 
+it("設定の変更でGoogleカレンダーの登録先を保持し、nullで解除できる", async () => {
+  const ref = { account_email: "user@example.com", calendar_id: "a".repeat(256) };
+  repo.getSettings.mockResolvedValue({ ...config, google_calendar: ref });
+  const current = await (await settings.GET(request())).json();
+  await check(settings.PUT(put({ ...current, timezone: "Asia/Tokyo" })), 204);
+  expect(repo.saveSettings).toHaveBeenCalledWith({ ...config, timezone: "Asia/Tokyo", google_calendar: ref });
+  await check(settings.PUT(put({ ...config, google_calendar: null })), 204);
+  expect(repo.saveSettings).toHaveBeenLastCalledWith({ ...config, google_calendar: null });
+});
+
+it("Googleカレンダーのメール形式違反・ID超過・項目不足を拒否する", async () => {
+  for (const google_calendar of [
+    { account_email: "invalid", calendar_id: "id" },
+    { account_email: "user@example.com", calendar_id: "a".repeat(257) },
+    { account_email: "user@example.com" },
+    { calendar_id: "id" },
+  ]) {
+    await check(settings.PUT(put({ ...config, google_calendar })), 400);
+  }
+  expect(repo.saveSettings).not.toHaveBeenCalled();
+});
+
 it("凡例と履歴を取得し、空の凡例も保存できる", async () => {
   const entry = { label: "休", kind: "off", start: null, end: null, ends_next_day: false };
   const value = { 休: entry };
