@@ -85,7 +85,7 @@ OcrResponse（Gemini。生の読み）
 | T9 | Claude | 1タップ自動切り出し（OpenCV.js）— 難所なので自分で設計し、必要なら調査をAntigravityへ | `src/lib/image/autocrop.ts` |
 | T10a | Claude | ログイン: Better Auth（Google、許可リスト、テレメトリ無効）、`requireUser()`、Originの確認、`proxy.ts`、ログイン画面。Better Auth の表の SQL（`npx auth@1.7.31 generate`）と適用スクリプト | `src/lib/server/{auth,allowlist,db,request}.ts`, `src/app/api/auth/**`, `src/app/login/**`, `src/proxy.ts`, `db/migrations/001_auth.sql`, `scripts/db-migrate.ts` |
 | T10b | Codex | スキーマのSQL（9表、複合外部キー、CASCADE）、Neonの Repository と回数カウンター | `db/migrations/001_init.sql`, `src/adapters/repo/neon.ts`, `src/adapters/usage/neon.ts` |
-| T10c | Codex | 保存・設定・登録記録のAPIと、ブラウザ側の `ServerRepository`。`services.ts` の切り替え。タイムゾーンの既定を Asia/Tokyo に | `src/app/api/{schedules,settings,exports}/**`, `src/adapters/repo/server-client.ts` |
+| T10c | Codex | 保存・設定・登録記録のAPIと、ブラウザ側の `ServerRepository`。`services.ts` の切り替え。アカウント削除（タイムゾーンの既定 Asia/Tokyo は対応済み） | `src/app/api/{schedules,settings,exports}/**`, `src/adapters/repo/server-client.ts` |
 | T10d | Codex | Googleカレンダーの本物（GISのトークン、専用カレンダーの作成、upsert、エラーの分類） | `src/adapters/calendar/google.ts` |
 | T10e | Claude | 公開: Vercel（`sin1`）、環境変数、OAuthのURI、プライバシー説明ページ、本番での通し確認 | `vercel.json`, `src/app/privacy/**` |
 
@@ -208,6 +208,32 @@ OcrResponse → buildDraft()  : 各月を resolveDays → validateMonth → Draf
 - 確かめること: 各メソッドの往復、凡例の初回の初期値と履歴、**他人の schedule・凡例・登録記録が読めない／書けない**（userId を変えた NeonRepository で）、他人の schedule_id に対する setExportStatus は例外、auth_user を消すと全部消える、`tryConsume` を同時に30回呼んで上限20ちょうどだけ true（本人と全体の両方）。
 - 結果（2026-12-21）: Codex が実装し、Claude が差分を確認。`npm run test:db` の6件（往復・初回の凡例と履歴・他人の読み書きの拒否・利用者の削除で全部消える・同時30回で本人20回／全体20回ちょうど）がテスト用ブランチで成功。`002_app.sql` を dev・test に適用済み。実装で加えた判断: 他人の schedule ID・予定 ID と重なった更新は、`where ... user_id = $1` と `returning` で検出して例外にする（外部キーだけでは既存行の更新を防げないため）。
 - 注意: `usage_counters` は `auth_user` を参照するので、`DATA_BACKEND=neon` は `AUTH_BACKEND=better-auth` と組でしか使えない（T10c で入口を守る）。
+
+### T10c の仕様：保存の API とブラウザ側の切り替え（2026-12-21）
+
+**共通（`src/lib/server/api.ts`）**
+- `withUser(req, handler)`: ① GET 以外は `isSameOrigin(req)`（`src/lib/server/request.ts`）でなければ 403 `{ error: "forbidden" }`。② `getAuth().currentUser(req)` が null なら 401 `{ error: "unauthorized" }`。③ `handler(user, getRepositoryFor(user.id))` を呼ぶ。④ 例外は 500 `{ error: "server_error" }`（中身はログにも応答にも出さない）。すべての応答に `Cache-Control: no-store` と `X-Content-Type-Options: nosniff`。
+- 本文の上限は 256KB（`content-length` で先に確かめ、超えたら 413）。本文は zod で検証し、通らなければ 400 `{ error: "bad_request" }`。
+- `src/config.ts` の `getRepositoryFor`: `DATA_BACKEND=neon` なのに `AUTH_BACKEND` が `better-auth` でなければ例外（固定ユーザーの mock では `auth_user` に行が無く、外部キーで壊れるため）。
+
+**API（すべて `withUser` を通す。`export const runtime = "nodejs"`）**
+| ルート | メソッド | 中身 |
+|---|---|---|
+| `/api/settings` | GET / PUT | `Settings`。PUT は `validateSettings`（`src/lib/settings-form.ts`）も通す |
+| `/api/legend` | GET / PUT | `Legend`。zod は `src/lib/server/initial-legend.ts` の凡例のスキーマを export して使い回す（PUT は空の凡例 `{}` も許す） |
+| `/api/legend/history` | GET | `{ at, legend }[]` |
+| `/api/schedules` | GET | `ScheduleRecord[]` |
+| `/api/schedules/[id]` | GET / PUT | GET は無ければ 404。PUT は本文の `id` とパスの `id` が一致すること。`days` は最大 62 件、各 `ResolvedDay` は zod で形を確かめる（`flags` は `{ code, severity, message }` の配列） |
+| `/api/schedules/[id]/exports/[eventId]` | GET / PUT | GET は `{ status: ExportStatus \| null }`。PUT は `{ status, lastError? }`（lastError は 500 文字まで）。他人の schedule なら 404 |
+| `/api/me` | DELETE | 本人の `auth_user` の行を消す（全部の表が連鎖して消える）。Better Auth のときだけ。mock のときは 404 |
+- ID（schedule id・event id）は `^[A-Za-z0-9_-]{1,128}$` に限る。
+
+**ブラウザ側**
+- `src/adapters/repo/server-client.ts`: `class ServerRepository implements Repository`（`name = "server"`）。上の API を `fetch`（`cache: "no-store"`、`credentials: "same-origin"`）で呼ぶだけ。応答が ok でなければ例外。`clearAll()` は何もしない（サーバーのデータは消さない。端末の下書きは `DraftStore` が消す）。
+- `src/lib/services.ts`: `NEXT_PUBLIC_DATA_BACKEND=server` のとき `getRepository()` は `ServerRepository`。`ensureInitialLegend()` は server のとき何もしない（サーバーの `getLegend` が初回に入れる）。返り値の型は `Repository & { clearAll(): Promise<void> }` のまま。
+- 設定画面（`src/app/settings/page.tsx`）の「データの削除」: server のときは、確認のあと `DELETE /api/me` → `clearLocalData()` → `authClient.signOut()` → `/login` へ。文言は「アカウントとすべてのデータを削除」。local のときは今までどおり。
+
+**テスト**: `withUser` の4つの分岐、各ルートの 401・403・400・413・404・正常（Repository はモック）、ID の形の拒否、`getRepositoryFor` の組み合わせの例外、`ServerRepository` の各メソッドが正しい URL・メソッド・本文で fetch すること（fetch はモック）。DB は使わない。
 
 ### 凡例の初期値（本物を git に入れない、2026-12-21）
 - 本物の凡例は職場を特定できるので、`INITIAL_LEGEND_JSON`（サーバーの環境変数、1行の JSON）に置く。`src/lib/server/initial-legend.ts` が zod で検証し、無い・壊れているときは架空の `DEFAULT_LEGEND` を返す。
