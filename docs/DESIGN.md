@@ -161,11 +161,14 @@ OcrResponse → buildDraft()  : 各月を resolveDays → validateMonth → Draf
 
 - **構成**: Vercel（関数の地域 `sin1`）＋ Neon（`ap-southeast-1`、pooled 接続文字列、`@neondatabase/serverless`）＋ Better Auth 1.7.31（Google）。関数とDBは同じ地域に置く（利用者と関数の往復は1回、関数とDBの往復は数回あるため）。
 - **ログイン**（2026-12-21 に Auth.js から Better Auth に変更）: セッションは DB（`auth.session`）に保存し、`session.cookieCache`（5分、`jwe`）で DB を見る回数を減らす。端末ごとのログインを、行を消すだけで取り消せる。
-  - 許可リスト: `user.validateUserInfo` で、新規作成・アカウントのひも付け・Google での再ログインのたびに、Google から届いた最新のメールを確かめる（確認済みで、`ALLOWED_EMAILS` に載っていること。小文字で比較）。加えて `databaseHooks.session.create.before` でも確かめ、API ごとに `requireUser()` でもう一度確かめる。
+  - 許可リスト（`src/lib/server/allowlist.ts`）: `user.validateUserInfo` で、新規作成・アカウントのひも付け・Google での再ログインのたびに、Google から届いた最新のメールを確かめる（確認済みで、`ALLOWED_EMAILS` に載っていること。小文字で比較）。加えて `databaseHooks.session.create.before` でも確かめ、API ごとに `requireUser()` でもう一度確かめる。
   - Google のトークン: ログインで求める権限は `openid email profile` だけ。`account` 表のトークンは `account.encryptOAuthTokens: true` で暗号化する。カレンダーの権限は今までどおりブラウザで別に取る。
   - テレメトリ: 既定で無効だが（ソースで確認: 環境変数 `BETTER_AUTH_TELEMETRY` か設定のどちらかが真なら有効）、設定で `telemetry.enabled: false` とし、起動時に環境変数も `0` に固定する。
   - IP アドレス: `advanced.ipAddress.disableIpTracking` はあるが、回数制限が弱まるので使わない（セッションに IP が残る点はプライバシー説明に書く）。
-  - 表: Better Auth の4表はスキーマ `auth` に置く（`user` は PostgreSQL の予約語のため分ける）。SQL は `npx auth@1.7.31 generate`（本体と同じ版に固定）で作り、`db/migrations/001_auth.sql` としてレビューしてからコミットする。
+  - 表: Better Auth の4表は `auth_user`・`auth_session`・`auth_account`・`auth_verification`（`modelName` で名前を変える。`user` は PostgreSQL の予約語。最初はスキーマ `auth` に分ける案だったが、Neon の pooled 接続では接続ごとの `search_path` 指定が使えない可能性があり、kysely を直接読み込む必要も出るため、名前の頭で分けた）。SQL は `npx auth@1.7.31 generate --config db/auth.config.ts --output db/migrations/001_auth.sql`（本体と同じ版に固定）で作り、レビューしてからコミットする。
+  - 適用: `npx tsx scripts/db-migrate.ts --target dev|test|prod`（未適用のファイルだけを1つずつトランザクションで適用し、`schema_migrations` に記録）。本番の接続文字列は `.env.local` に置かず、実行するときだけ `DATABASE_URL_PROD` で渡す。
+  - 動作確認: `npx tsx scripts/auth-smoke.ts`（テスト用ブランチで、Neon の Pool での読み書き、許可リスト（作成・再ログイン・外した人のセッション）、テレメトリの固定を確かめる）。2026-12-21、8項目すべて OK。
+  - 分かったこと: `validateUserInfo` を設定すると、`internalAdapter.createUser` も作成元（`source`）とリクエストの文脈を要求し、文脈の無いところからはユーザーを作れない（許可リストを迂回できない）。セッション作成前の確認は文脈が無くても動くよう、DB からメールを直接引く。
 - **認可**: 状態を読む・変えるすべての API で `requireUser()` を呼ぶ。セッションから user_id を取り出し、許可リストも確かめる。DBに触る関数は第1引数に `userId` を取り、すべてのSQLに `WHERE user_id = $1` を入れる。子テーブルの所有者一致は、複合外部キー `(schedule_id, user_id)` などで保証する。
 - **CSRF**: Cookie は `HttpOnly`・`Secure`・`SameSite=Lax`。状態を変える API は、`Origin` が自分のサイトでなければ 403 を返す。Better Auth 自身のエンドポイント（`/api/auth/*`）は Better Auth の Origin の確認に任せる（`advanced.disableCSRFCheck` は使わない）。
 - **分担**: 保存・設定・凡例・登録記録・共有・回数はサーバー（`/api/...`）。Googleカレンダーへの書き込みはブラウザで行い（トークンはメモリだけ）、予定ごとの結果（pending/succeeded/failed/unknown）をサーバーへ送って記録する。下書きは今までどおり IndexedDB。

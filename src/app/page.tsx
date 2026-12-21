@@ -7,6 +7,7 @@ import type { ScheduleRecord } from "@/ports/repository";
 import { summarizeMonth } from "@/lib/review-view";
 import { getDraftStore, getRepository, isMockCalendar } from "@/lib/services";
 import { describeHistory } from "@/lib/settings-form";
+import { AccountMenu } from "./account-menu";
 
 const panel = "grid min-w-0 content-start gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
 const row = "flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4";
@@ -34,6 +35,7 @@ export default function Home() {
   const loading = <p role="status">読み込み中…</p>;
   const error = <p role="alert" className="text-red-800">読み込めません。ブラウザの保存設定を確認してください。</p>;
   return <main className="mx-auto grid max-w-3xl gap-5 px-4 py-8 text-slate-900 tabular-nums">
+    <AccountMenu />
     <h1 className="text-2xl font-bold">シフトOCR</h1>
     <Link className={primary + " text-lg"} href="/scan">新しく読み取る</Link>
     <section className={panel}>

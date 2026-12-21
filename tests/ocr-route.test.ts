@@ -39,8 +39,19 @@ function request(edit?: (form: FormData) => void) {
   const form = new FormData();
   form.set("image", new File([jpeg], "test.jpg", { type: "image/jpeg" }));
   edit?.(form);
-  return new Request(url, { method: "POST", body: form });
+  return new Request(url, { method: "POST", body: form, headers: { origin: "http://localhost" } });
 }
+
+it("別のサイトからの送信と Origin の無い送信は403で、回数を使わない", async () => {
+  for (const origin of ["https://evil.example", null]) {
+    const req = request();
+    if (origin) req.headers.set("origin", origin); else req.headers.delete("origin");
+    const res = await POST(req);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "forbidden" });
+  }
+  expect(counter.tryConsume).not.toHaveBeenCalled();
+});
 
 function checkHeaders(res: Response) {
   expect(res.headers.get("Cache-Control")).toBe("no-store");
@@ -91,7 +102,7 @@ it("Content-Lengthが4MB超なら本文を読まない", async () => {
 });
 
 it("フォーム解析失敗は400", async () => {
-  await checkError(new Request(url, { method: "POST", body: "invalid" }), 400, "bad_request");
+  await checkError(new Request(url, { method: "POST", body: "invalid", headers: { origin: "http://localhost" } }), 400, "bad_request");
 });
 
 it.each<[string, (form: FormData) => void, number, string]>([

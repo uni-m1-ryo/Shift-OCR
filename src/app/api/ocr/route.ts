@@ -1,5 +1,6 @@
 import { getAuth, getOcrLimits, getOcrProviders, getUsageCounter } from "@/config";
 import { parseOcrResponse } from "@/domain/schema";
+import { isSameOrigin } from "@/lib/server/request";
 import type { OcrResponse } from "@/domain/types";
 
 export const runtime = "nodejs";
@@ -24,6 +25,8 @@ export async function POST(req: Request): Promise<Response> {
 }
 
 async function handleOcr(req: Request): Promise<Response> {
+  if (!isSameOrigin(req)) return json(403, { error: "forbidden" });
+
   const { enabled, perUser, global } = getOcrLimits();
   if (!enabled) return json(503, { error: "ocr_disabled" });
 

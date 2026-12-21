@@ -53,10 +53,11 @@ it("既定のメモリ実装を共有し、設定変更時に未実装の接続�
   expect(getUsageCounter()).toBe(getUsageCounter());
   vi.stubEnv("DATA_BACKEND", "supabase");
   vi.stubEnv("CALENDAR_BACKEND", "google");
-  vi.stubEnv("AUTH_BACKEND", "supabase");
+  vi.stubEnv("AUTH_BACKEND", "better-auth");
   expect(getRepository).toThrow("未実装");
   expect(getCalendarExporter).toThrow("未実装");
-  expect(getAuth).toThrow("未実装");
+  expect(getAuth().name).toBe("better-auth");
+  expect(getAuth()).toBe(getAuth());
 });
 
 it("本番では既定・明示・不明値のmock認証を拒否する", () => {

@@ -31,6 +31,8 @@ it("モックの見本は data/ 以下だけ読む", () => {
   expect(loadMockOcrSample(undefined)).toBeUndefined();
   expect(loadMockOcrSample("tests/fixtures/sample-2026-12.json")).toBeUndefined();
   expect(loadMockOcrSample("data/../tests/fixtures/sample-2026-12.json")).toBeUndefined();
+  expect(loadMockOcrSample("data/")).toBeUndefined();
+  expect(loadMockOcrSample("/etc/passwd")).toBeUndefined();
   expect(loadMockOcrSample("data/does-not-exist.json")).toBeUndefined();
 });
 

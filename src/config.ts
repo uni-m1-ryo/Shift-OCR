@@ -1,3 +1,4 @@
+import { BetterAuthAuth } from "@/adapters/auth/better-auth";
 import { MockAuth } from "@/adapters/auth/mock";
 import { MockCalendarExporter } from "@/adapters/calendar/mock";
 import { DEFAULT_GEMINI_MODEL, GeminiOcrProvider, normalizeModelId } from "@/adapters/ocr/gemini";
@@ -5,7 +6,7 @@ import { MockOcrProvider } from "@/adapters/ocr/mock";
 import { parseOcrResponse } from "@/domain/schema";
 import type { OcrResponse } from "@/domain/types";
 import { readFileSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { join } from "node:path";
 import { MemoryRepository } from "@/adapters/repo/memory";
 import { MemoryUsageCounter } from "@/adapters/usage/memory";
 import type { Auth } from "@/ports/auth";
@@ -18,6 +19,7 @@ const memory = globalThis as typeof globalThis & {
   shiftRepository?: Repository;
   shiftCalendar?: CalendarExporter;
   shiftAuth?: Auth;
+  shiftBetterAuthAuth?: Auth;
   shiftUsage?: UsageCounter;
 };
 
@@ -27,12 +29,11 @@ const memory = globalThis as typeof globalThis & {
  */
 export function loadMockOcrSample(path = process.env.MOCK_OCR_SAMPLE): OcrResponse | undefined {
   if (!path?.trim()) return undefined;
-  const root = resolve(process.cwd(), "data");
-  const file = resolve(process.cwd(), path.trim());
-  const rel = relative(root, file);
-  if (rel.startsWith("..") || resolve(root, rel) !== file) return undefined; // data/ の外は読まない
+  // data/ の外は読まない。読む場所を data/ の下に固定する（ビルドがプロジェクト全体を取り込まないため）。
+  const parts = path.trim().split(/[\\/]+/);
+  if (parts[0] !== "data" || parts.length < 2 || parts.some(p => p === ".." || p === "")) return undefined;
   try {
-    const parsed = parseOcrResponse(JSON.parse(readFileSync(file, "utf8")));
+    const parsed = parseOcrResponse(JSON.parse(readFileSync(join(process.cwd(), "data", ...parts.slice(1)), "utf8")));
     return parsed.ok ? parsed.value : undefined;
   } catch {
     return undefined;
@@ -60,7 +61,7 @@ export function getCalendarExporter(): CalendarExporter {
 }
 
 export function getAuth(): Auth {
-  if (process.env.AUTH_BACKEND === "supabase") throw new Error("未実装");
+  if (process.env.AUTH_BACKEND === "better-auth") return memory.shiftBetterAuthAuth ??= new BetterAuthAuth();
   if (process.env.NODE_ENV === "production") throw new Error("本番環境ではmock認証を使用できません");
   return memory.shiftAuth ??= new MockAuth();
 }

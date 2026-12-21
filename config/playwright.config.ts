@@ -30,6 +30,6 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 120_000,
     // Next.js は既にある環境変数を .env.local で上書きしないので、ここで読み取りの方式を固定できる
-    env: realOcr ? {} : { OCR_PROVIDER: "mock" },
+    env: { BETTER_AUTH_URL: `http://localhost:${port}`, ...(realOcr ? {} : { OCR_PROVIDER: "mock" }) },
   },
 });
