@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DEFAULT_GEMINI_MODEL } from "@/adapters/ocr/gemini";
-import { getAuth, getCalendarExporter, getOcrLimits, getOcrProviders, getRepository, getUsageCounter } from "@/config";
+import { getAuth, getCalendarExporter, getOcrLimits, getOcrProviders, getRepository, getRepositoryFor, getUsageCounter } from "@/config";
+import { NeonUsageCounter } from "@/adapters/usage/neon";
+import * as db from "@/lib/server/db";
 
 beforeEach(() => {
   vi.stubEnv("OCR_PROVIDER", "mock");
@@ -14,6 +16,21 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+});
+
+it("memory は共有し、neon は利用者ごとに保存先を作る", () => {
+  const memory = getRepository();
+  const usage = getUsageCounter();
+  expect(getRepositoryFor("a")).toBe(memory);
+  expect(getRepositoryFor("b")).toBe(memory);
+  vi.spyOn(db, "getPool").mockReturnValue({} as ReturnType<typeof db.getPool>);
+  vi.stubEnv("DATA_BACKEND", "neon");
+  expect(getRepositoryFor("a").name).toBe("neon");
+  expect(getRepositoryFor("a")).not.toBe(getRepositoryFor("b"));
+  expect(getUsageCounter()).toBeInstanceOf(NeonUsageCounter);
+  expect(getRepository()).toBe(memory);
+  vi.stubEnv("DATA_BACKEND", "memory");
+  expect(getUsageCounter()).toBe(usage);
 });
 
 it("OCRは未設定・不明値でもmock", () => {

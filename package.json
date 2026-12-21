@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start",
     "test": "vitest run --config config/vitest.config.ts",
+    "test:db": "vitest run --config config/vitest.db.config.ts",
     "typecheck": "tsc --noEmit",
     "e2e": "playwright test --config config/playwright.config.ts"
   },

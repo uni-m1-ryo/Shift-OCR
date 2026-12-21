@@ -206,6 +206,8 @@ OcrResponse → buildDraft()  : 各月を resolveDays → validateMonth → Draf
 **テスト**
 - 通常の `npm test` は DB を使わない（`tests/db/` を除外）。DB のテストは `tests/db/*.test.ts` に置き、`npm run test:db`（`config/vitest.db.config.ts`。`.env.local` があれば `process.loadEnvFile` で読み、`DATABASE_URL_TEST` が無ければ全部 skip）で、**テスト用ブランチ**に対して実行する。各テストは自分で作った行（`smoke-` や乱数を付けた user id）だけを作って消す。
 - 確かめること: 各メソッドの往復、凡例の初回の初期値と履歴、**他人の schedule・凡例・登録記録が読めない／書けない**（userId を変えた NeonRepository で）、他人の schedule_id に対する setExportStatus は例外、auth_user を消すと全部消える、`tryConsume` を同時に30回呼んで上限20ちょうどだけ true（本人と全体の両方）。
+- 結果（2026-12-21）: Codex が実装し、Claude が差分を確認。`npm run test:db` の6件（往復・初回の凡例と履歴・他人の読み書きの拒否・利用者の削除で全部消える・同時30回で本人20回／全体20回ちょうど）がテスト用ブランチで成功。`002_app.sql` を dev・test に適用済み。実装で加えた判断: 他人の schedule ID・予定 ID と重なった更新は、`where ... user_id = $1` と `returning` で検出して例外にする（外部キーだけでは既存行の更新を防げないため）。
+- 注意: `usage_counters` は `auth_user` を参照するので、`DATA_BACKEND=neon` は `AUTH_BACKEND=better-auth` と組でしか使えない（T10c で入口を守る）。
 
 ### 凡例の初期値（本物を git に入れない、2026-12-21）
 - 本物の凡例は職場を特定できるので、`INITIAL_LEGEND_JSON`（サーバーの環境変数、1行の JSON）に置く。`src/lib/server/initial-legend.ts` が zod で検証し、無い・壊れているときは架空の `DEFAULT_LEGEND` を返す。

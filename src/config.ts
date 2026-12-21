@@ -8,6 +8,8 @@ import type { OcrResponse } from "@/domain/types";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryRepository } from "@/adapters/repo/memory";
+import { NeonRepository } from "@/adapters/repo/neon";
+import { NeonUsageCounter } from "@/adapters/usage/neon";
 import { MemoryUsageCounter } from "@/adapters/usage/memory";
 import type { Auth } from "@/ports/auth";
 import type { CalendarExporter } from "@/ports/calendar";
@@ -55,6 +57,10 @@ export function getRepository(): Repository {
   return memory.shiftRepository ??= new MemoryRepository();
 }
 
+export function getRepositoryFor(userId: string): Repository {
+  return process.env.DATA_BACKEND === "neon" ? new NeonRepository(userId) : getRepository();
+}
+
 export function getCalendarExporter(): CalendarExporter {
   if (process.env.CALENDAR_BACKEND === "google") throw new Error("未実装");
   return memory.shiftCalendar ??= new MockCalendarExporter();
@@ -67,6 +73,7 @@ export function getAuth(): Auth {
 }
 
 export function getUsageCounter(): UsageCounter {
+  if (process.env.DATA_BACKEND === "neon") return new NeonUsageCounter();
   return memory.shiftUsage ??= new MemoryUsageCounter();
 }
 
