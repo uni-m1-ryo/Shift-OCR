@@ -57,11 +57,18 @@ export function getRepository(): Repository {
   return memory.shiftRepository ??= new MemoryRepository();
 }
 
+/**
+ * 利用者ごとの保存先。neon と better-auth は必ず組で使う。
+ * - neon だけ: mock の固定ユーザーは auth_user に無く、外部キーで壊れる。
+ * - better-auth だけ: メモリの保存先は全員で1つなので、他人のデータが見えてしまう。
+ * どちらも、保存の API を 500 で止める（端末保存の画面には影響しない）。
+ */
 export function getRepositoryFor(userId: string): Repository {
-  if (process.env.DATA_BACKEND === "neon" && process.env.AUTH_BACKEND !== "better-auth") {
-    throw new Error("DATA_BACKEND=neon には AUTH_BACKEND=better-auth が必要です");
-  }
-  return process.env.DATA_BACKEND === "neon" ? new NeonRepository(userId) : getRepository();
+  const neon = process.env.DATA_BACKEND === "neon";
+  const betterAuth = process.env.AUTH_BACKEND === "better-auth";
+  if (neon && !betterAuth) throw new Error("DATA_BACKEND=neon には AUTH_BACKEND=better-auth が必要です");
+  if (betterAuth && !neon) throw new Error("AUTH_BACKEND=better-auth には DATA_BACKEND=neon が必要です");
+  return neon ? new NeonRepository(userId) : getRepository();
 }
 
 export function getCalendarExporter(): CalendarExporter {

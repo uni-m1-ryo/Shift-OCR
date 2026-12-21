@@ -30,6 +30,11 @@ it("memory は共有し、neon は利用者ごとに保存先を作る", () => {
     expect(() => getRepositoryFor("a")).toThrow("AUTH_BACKEND=better-auth");
   }
   vi.stubEnv("AUTH_BACKEND", "better-auth");
+  for (const data of [undefined, "memory", "unknown"]) {
+    vi.stubEnv("DATA_BACKEND", data);
+    expect(() => getRepositoryFor("a")).toThrow("DATA_BACKEND=neon");
+  }
+  vi.stubEnv("DATA_BACKEND", "neon");
   expect(getRepositoryFor("a").name).toBe("neon");
   expect(getRepositoryFor("a")).not.toBe(getRepositoryFor("b"));
   expect(getUsageCounter()).toBeInstanceOf(NeonUsageCounter);

@@ -1,3 +1,4 @@
+import type { Draft } from "@/domain/draft";
 import { buildEvents } from "@/domain/events";
 import type { ISODate, ResolvedDay, Settings } from "@/domain/types";
 import type { CalendarEventInput, CalendarExporter } from "@/ports/calendar";
@@ -20,8 +21,28 @@ export interface ExportProgress {
   items: ExportItemState[];
 }
 
+/** 月ごとの勤務表の ID。登録の記録もこの ID に付ける（サーバーでは勤務表が先に要る）。 */
+export const monthScheduleId = (draftId: string, yearMonth: string) => draftId + "-" + yearMonth;
+const scheduleOf = (draftId: string, date: ISODate) => monthScheduleId(draftId, date.slice(0, 7));
+
+/**
+ * 登録を始める前に、確定した月の勤務表を保存しておく（未登録なら下書きの状態で）。
+ * 確定済みの勤務表は、登録がすべて成功した後の履歴の保存でだけ更新する。
+ */
+export async function prepareSchedules(draft: Draft, repo: Repository) {
+  for (const month of draft.months) {
+    if (!month.include || !month.month_confirmed) continue;
+    const { year_month, days } = month;
+    const id = monthScheduleId(draft.id, year_month);
+    const previous = await repo.getSchedule(id);
+    if (previous?.status === "confirmed") continue;
+    if (previous && JSON.stringify(previous.days) === JSON.stringify(days)) continue;
+    await repo.saveSchedule({ id, year_month, days, status: "draft", confirmed_at: null });
+  }
+}
+
 export interface RunExportOptions {
-  scheduleId: string;
+  draftId: string;
   days: ResolvedDay[];
   settings: Settings;
   exporter: CalendarExporter;
@@ -63,27 +84,30 @@ function progress(items: ExportItemState[]): ExportProgress {
   return result;
 }
 
-async function readItems(scheduleId: string, events: CalendarEventInput[], repo: Repository) {
-  // Repository の第2引数 date には、読み書きとも日付ではなく予定IDを使う。
-  return Promise.all(events.map(async event => ({
-    id: event.id,
-    date: event.startDate ?? event.startDateTime!.slice(0, 10),
-    summary: event.summary,
-    status: await repo.getExportStatus(scheduleId, event.id) ?? "pending",
-  })));
+async function readItems(draftId: string, events: CalendarEventInput[], repo: Repository) {
+  // 記録は「その予定の日付の月の勤務表」と予定IDの組で読み書きする。
+  return Promise.all(events.map(async event => {
+    const date = event.startDate ?? event.startDateTime!.slice(0, 10);
+    return {
+      id: event.id,
+      date,
+      summary: event.summary,
+      status: await repo.getExportStatus(scheduleOf(draftId, date), event.id) ?? "pending",
+    };
+  }));
 }
 
-export async function loadProgress(scheduleId: string, days: ResolvedDay[], settings: Settings,
+export async function loadProgress(draftId: string, days: ResolvedDay[], settings: Settings,
   repo: Repository): Promise<ExportProgress> {
-  return progress(await readItems(scheduleId, buildEvents(days, settings), repo));
+  return progress(await readItems(draftId, buildEvents(days, settings), repo));
 }
 
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 export async function runExport(o: RunExportOptions): Promise<ExportProgress> {
-  const { scheduleId, exporter, repo, sleep = wait, maxRetries = 3, baseDelayMs = 500 } = o;
+  const { draftId, exporter, repo, sleep = wait, maxRetries = 3, baseDelayMs = 500 } = o;
   const events = buildEvents(o.days, o.settings);
-  const items: ExportItemState[] = await readItems(scheduleId, events, repo);
+  const items: ExportItemState[] = await readItems(draftId, events, repo);
   if (o.signal?.aborted || items.every(item => item.status === "succeeded")) return progress(items);
 
   let calendarId: string | undefined;
@@ -123,7 +147,7 @@ export async function runExport(o: RunExportOptions): Promise<ExportProgress> {
   }
 
   async function save(index: number, item: ExportItemState) {
-    await repo.setExportStatus(scheduleId, item.id, item.status, item.error);
+    await repo.setExportStatus(scheduleOf(draftId, item.date), item.id, item.status, item.error);
     items[index] = item;
     o.onProgress?.(progress(items));
   }

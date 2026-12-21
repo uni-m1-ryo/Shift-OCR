@@ -3,7 +3,7 @@ import { MockCalendarExporter } from "@/adapters/calendar/mock";
 import { MemoryRepository } from "@/adapters/repo/memory";
 import { DEFAULT_LEGEND, DEFAULT_SETTINGS, DEFAULT_SUB_LABEL_RULES } from "@/domain/defaultLegend";
 import type { OcrResponse } from "@/domain/types";
-import { classifyError, loadProgress, runExport, type ExportProgress } from "@/lib/export";
+import { classifyError, loadProgress, monthScheduleId, prepareSchedules, runExport, type ExportProgress } from "@/lib/export";
 import { buildDraft, confirmMonth, exportableDays } from "@/lib/review";
 import sample from "./fixtures/sample-2026-12.json";
 
@@ -20,7 +20,7 @@ function setup(failOn?: () => Error | null) {
   const exporter = new MockCalendarExporter({ failOn });
   const repo = new MemoryRepository();
   const sleep = async (ms: number) => { delays.push(ms); };
-  return { scheduleId: draft.id, days, settings, exporter, repo, sleep, delays };
+  return { draftId: draft.id, days, settings, exporter, repo, sleep, delays };
 }
 
 test("確定した22件を順次登録し、成功分は送信しない。別の履歴でも重複しない", async () => {
@@ -34,7 +34,7 @@ test("確定した22件を順次登録し、成功分は送信しない。別の
   expect(snapshots.at(-1)).toEqual(result);
   expect(await runExport(o)).toEqual(result);
   expect(calls).toHaveBeenCalledTimes(22);
-  expect((await runExport({ ...o, scheduleId: "other" })).succeeded).toBe(22);
+  expect((await runExport({ ...o, draftId: "other" })).succeeded).toBe(22);
   expect(o.exporter.listEvents()).toHaveLength(22);
 });
 
@@ -99,7 +99,7 @@ test("中断時は処理中の予定まで保存し、残りは待機", async ()
   const result = await runExport({ ...o, signal: controller.signal });
   expect(result).toMatchObject({ succeeded: 1, pending: 21 });
   expect(await loadProgress(draft.id, days, settings, o.repo)).toEqual(result);
-  expect(await o.repo.getExportStatus(draft.id, result.items[0]!.id)).toBe("succeeded");
+  expect(await o.repo.getExportStatus(monthScheduleId(draft.id, "2026-12"), result.items[0]!.id)).toBe("succeeded");
 });
 
 test("例外を名前と数値ステータスで分類", () => {
@@ -109,4 +109,26 @@ test("例外を名前と数値ステータスで分類", () => {
   for (const name of ["AbortError", "TimeoutError"]) expect(classifyError({ name })).toBe("unknown");
   for (const status of [400, 401, 403, 600, "429"]) expect(classifyError({ status })).toBe("fatal");
   expect(classifyError(null)).toBe("fatal");
+});
+
+test("登録の前に月ごとの勤務表を下書きとして保存し、記録はその勤務表に付く", async () => {
+  const o = setup();
+  const confirmed = confirmMonth(draft, 0, now);
+  const id = monthScheduleId(draft.id, "2026-12");
+  await prepareSchedules(confirmed, o.repo);
+  expect(await o.repo.getSchedule(id)).toMatchObject({ status: "draft", year_month: "2026-12", confirmed_at: null });
+  const save = vi.spyOn(o.repo, "saveSchedule");
+  await prepareSchedules(confirmed, o.repo); // 変わっていなければ保存しない
+  expect(save).not.toHaveBeenCalled();
+  const result = await runExport(o);
+  expect(await o.repo.getExportStatus(id, result.items[0]!.id)).toBe("succeeded");
+  expect(await o.repo.getExportStatus(draft.id, result.items[0]!.id)).toBeNull();
+  // 確定済みの勤務表は上書きしない（履歴の保存でだけ更新する）
+  await o.repo.saveSchedule({ id, year_month: "2026-12", days: [], status: "confirmed", confirmed_at: now.toISOString() });
+  await prepareSchedules(confirmed, o.repo);
+  expect((await o.repo.getSchedule(id))?.status).toBe("confirmed");
+  // 未確定の月は保存しない
+  const other = new MemoryRepository();
+  await prepareSchedules(draft, other);
+  expect(await other.listSchedules()).toEqual([]);
 });

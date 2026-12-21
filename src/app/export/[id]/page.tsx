@@ -7,7 +7,7 @@ import type { Draft } from "@/domain/draft";
 import { buildEvents } from "@/domain/events";
 import { buildIcsWithReport } from "@/domain/ics";
 import type { ResolvedDay, Settings } from "@/domain/types";
-import { loadProgress, runExport, type ExportProgress } from "@/lib/export";
+import { loadProgress, monthScheduleId, prepareSchedules, runExport, type ExportProgress } from "@/lib/export";
 import { exportableDays } from "@/lib/review";
 import { getCalendarExporter, getDraftStore, getRepository, isMockCalendar } from "@/lib/services";
 
@@ -40,7 +40,7 @@ async function saveHistory(draft: Draft) {
   for (const month of draft.months) {
     if (!month.include || !month.month_confirmed) continue;
     const { year_month, days } = month;
-    const id = draft.id + "-" + year_month;
+    const id = monthScheduleId(draft.id, year_month);
     const previous = await repo.getSchedule(id);
     if (previous?.status === "confirmed" && JSON.stringify(previous.days) === JSON.stringify(days)) continue;
     await repo.saveSchedule({ id, year_month, days, status: "confirmed", confirmed_at });
@@ -70,9 +70,11 @@ function Registration({ id }: { id: string }) {
       if (!days.length) return setMessage("確定済みの月がありません");
       const repo = getRepository();
       const settings = await repo.getSettings();
+      await prepareSchedules(draft, repo);
       const p = await loadProgress(id, days, settings, repo);
-      const started = p.pending < p.total || (p.items.length > 0 &&
-        await repo.getExportStatus(id, p.items[0]!.id) === "pending");
+      const first = p.items[0];
+      const started = p.pending < p.total || (first !== undefined &&
+        await repo.getExportStatus(monthScheduleId(id, first.date.slice(0, 7)), first.id) === "pending");
       if (cancelled) return;
       setSource({ draft, days, settings });
       setProgress(p);
@@ -115,7 +117,7 @@ function Registration({ id }: { id: string }) {
     setError("");
     try {
       const result = await runExport({
-        scheduleId: id, days, settings, repo: getRepository(), exporter: getCalendarExporter(),
+        draftId: id, days, settings, repo: getRepository(), exporter: getCalendarExporter(),
         onProgress: setProgress, signal: controller.current.signal,
       });
       setProgress(result);
