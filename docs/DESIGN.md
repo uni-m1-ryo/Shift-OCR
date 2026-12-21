@@ -257,6 +257,41 @@ OcrResponse → buildDraft()  : 各月を resolveDays → validateMonth → Draf
 
 **テスト**: `syncLocalOwner`（同じ持ち主・違う持ち主・未記録・消すのに失敗で持ち主を書き換えない）、`signOutAndClear`（成功・`{ error }`・例外・後片付けの失敗）、`guardTarget`。DB とネットワークは使わない。
 
+### T10d の仕様：本物の Google カレンダー（2026-12-21）
+
+**前提（Google の公式資料で確認、2026-12-21）**
+- 権限は `https://www.googleapis.com/auth/calendar.app.created`（アプリが作ったカレンダーと、その中の予定だけ）と `openid email`（登録先アカウントのメールを表示するため）。
+- この権限で使えるのは calendars.insert / calendars.get / events.insert / events.get / events.update。**calendarList.list は使えない**ので、作ったカレンダーの ID はアプリ側で覚える（サーバーの設定に保存。端末に置くとログアウトで消え、同じ名前のカレンダーが増えるため）。
+- 予定 ID は base32hex（小文字 a〜v と 0〜9）、5〜1024 文字、カレンダー内で一意。今の `shiftEventId`（例 `shift20261201s`）は条件を満たす（テストで固定する）。
+- 既にある ID で insert したときの挙動（削除済みを含む）は資料に書かれていない。409 を受けたら events.get で確かめ、違えば（削除済みも）events.update で上書きする。
+- GIS のトークンは、ボタンを押したとき（利用者の操作）に `requestAccessToken()` で取る。期限は短い（目安1時間）。ポップアップを閉じると callback が呼ばれないことがあるので、`error_callback` と時間切れ（2分）の両方で待ちを終える。
+
+**1. トークン（新規 `src/lib/google-token.ts`、ブラウザ専用）**
+- `https://accounts.google.com/gsi/client` を1回だけ読み込む。`google.accounts.oauth2.initTokenClient({ client_id: NEXT_PUBLIC_GOOGLE_CLIENT_ID, scope, login_hint, callback, error_callback })`。
+- `connect(loginHint?: string): Promise<void>`: ボタンから呼ぶ。トークンと期限（`expires_in` から計算、60秒の余裕）をメモリにだけ置く（localStorage などに書かない）。要求された権限が足りなければ（`google.accounts.oauth2.hasGrantedAllScopes`）失敗にする。
+- `getToken(): string`: 期限内ならトークン、無ければ `{ name: "HttpError", status: 401 }` の例外。`isConnected()`、`disconnect()`（`google.accounts.oauth2.revoke` は呼ばず、メモリから消すだけ）。
+- GIS の読み込みと `window.google` は差し替えられる形にして、テストではモックする。
+
+**2. カレンダー（新規 `src/adapters/calendar/google.ts`）**
+- `class GoogleCalendarExporter implements CalendarExporter`（`name = "google"`）。コンストラクタで `{ getToken, fetch, loadRef, saveRef, timeZone }` を受ける（`loadRef/saveRef` は `{ account_email, calendar_id } | null` の読み書き）。
+- `ensureCalendar()`: userinfo（`https://openidconnect.googleapis.com/v1/userinfo`）でメールを得る。覚えている ref のメールが同じなら calendars.get で存在を確かめ、あればそれを使う。404 か、ref が無い・メールが違うなら、calendars.insert（`summary: "シフト"`、`timeZone`）で作って saveRef。`{ calendarId, accountEmail }` を返す。
+- `upsertEvent(calendarId, ev)`: events.insert（`id`、`summary`、終日なら `start.date/end.date`、時刻付きなら `start.dateTime/end.dateTime` と `timeZone`）。成功は "created"。409 なら events.get → 中身（summary・start・end）が同じで `status !== "cancelled"` なら "exists"、違えば events.update（`status: "confirmed"` を含める）で "updated"。
+- エラー: 応答が ok でなければ `{ name: "HttpError", status }` を投げる。カレンダーの 404 は `{ name: "CalendarNotFound", status: 404 }`（`runExport` が作り直す）。403 で理由が `rateLimitExceeded` / `userRateLimitExceeded` なら status を 429 にする（再試行の対象）。トークンや応答の本文をエラー文に入れない。
+- URL の ID は `encodeURIComponent`。すべての要求に `Authorization: Bearer`。
+
+**3. 設定と配線**
+- `Settings` に任意の `google_calendar?: { account_email: string; calendar_id: string } | null` を足す。サーバーの `/api/settings` の zod も受け付ける（calendar_id は 256 文字まで、メールは email 形式）。設定画面の保存で消さない（既存の値を引き継ぐ）。
+- `src/lib/services.ts`: `NEXT_PUBLIC_CALENDAR_BACKEND=google` のとき `getCalendarExporter()` は `GoogleCalendarExporter`（loadRef/saveRef は `getRepository()` の設定を読み書き、timeZone も設定から）。mock のときは今のまま。
+- 登録画面（`src/app/export/[id]/page.tsx`）: google のときは、読み込み時に `ensureCalendar` を呼ばない。「Googleカレンダーに接続」ボタンを出し、押したら `connect(ログイン中のメール)` → `ensureCalendar` → メールを表示して登録ボタンを有効にする。登録の途中で 401 になったら、もう一度接続するボタンを出す。
+- `src/lib/export.ts` の 401 の文言を「Googleへの接続の期限が切れました。もう一度接続してください」に変える。
+
+**4. あなたが Google Cloud でやること（コードの外）**
+- 「Google Calendar API」を有効にする。
+- OAuth 同意画面のデータアクセスに `calendar.app.created` を足す。テストユーザーに友人のメールを入れる（公開前のテスト状態のまま使う）。
+- OAuth クライアントの「承認済みの JavaScript 生成元」に `http://localhost:3000` と本番の URL を入れる。
+
+**テスト**: GoogleCalendarExporter（ref あり・無し・メール違い・カレンダー 404 で作り直し・insert 成功・409 で同じ／違う／削除済み・403 の rate limit を 429 に・その他のエラーで本文を漏らさない）、google-token（期限、権限不足、error_callback、時間切れ）、`shiftEventId` が base32hex の条件を満たすこと、設定の zod が `google_calendar` を受けて保存で消えないこと。fetch と GIS はモック。ネットワークは使わない。
+
 ### 凡例の初期値（本物を git に入れない、2026-12-21）
 - 本物の凡例は職場を特定できるので、`INITIAL_LEGEND_JSON`（サーバーの環境変数、1行の JSON）に置く。`src/lib/server/initial-legend.ts` が zod で検証し、無い・壊れているときは架空の `DEFAULT_LEGEND` を返す。
 - `GET /api/legend/initial`: ログインした許可済みの人にだけ返す（`Cache-Control: no-store`）。ブラウザは端末に凡例が無いときだけ受け取り、`LocalRepository.seedLegend()` で保存する（履歴には残さない）。`NEXT_PUBLIC_` には絶対に入れない（ブラウザ向けのコードに埋め込まれ、誰でも読めるため）。
