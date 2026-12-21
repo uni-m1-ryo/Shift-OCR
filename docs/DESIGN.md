@@ -2,7 +2,7 @@
 
 要件は [docs/requirements.md](requirements.md)（v1.0）。この文書は「どう作るか」と「作業の分け方」。
 決定（2026-12-17）: 共有期限は7日、共有ページはログイン不要、罫線検出（1タップ選択）に挑戦する、Gemini APIキーは `.env.local` に設定済み。
-変更（2026-12-21）: DBは Neon、ログインは Auth.js（JWT）、権限はサーバー側で確認。DBと関数はシンガポール。主な利用者は日本在住の友人。詳細は「DB・ログイン・公開（T10）」。
+変更（2026-12-21）: DBは Neon、ログインは Better Auth（DBセッション）、権限はサーバー側で確認。DBと関数はシンガポール。主な利用者は日本在住の友人。詳細は「DB・ログイン・公開（T10）」。
 
 ## 方針：アカウントが要る部分はモックで作り、後で差し替える
 
@@ -14,7 +14,7 @@
 | 読み取り | `OcrProvider` | `tests/fixtures/sample-2026-12.json` を返す | Gemini（`@google/genai`） | `OCR_PROVIDER=mock\|gemini` |
 | 保存 | `Repository` | メモリ／localStorage | Neon（サーバー経由） | `DATA_BACKEND=memory\|neon` |
 | カレンダー | `CalendarExporter` | メモリ（登録した予定を一覧できる） | Google Calendar API | `CALENDAR_BACKEND=mock\|google` |
-| ログイン | `Auth` | 固定ユーザー | Auth.js（Google、JWT）＋許可リスト | `AUTH_BACKEND=mock\|authjs` |
+| ログイン | `Auth` | 固定ユーザー | Better Auth（Google、DBセッション）＋許可リスト | `AUTH_BACKEND=mock\|better-auth` |
 
 - `.env.local` の値（特にAPIキー）は、AIに渡さず、ログ・画面にも出さない。依頼文でも「`.env*` を読むな」と明記する。
 - Geminiだけは本物を試せる状態（キー設定済み）。ただし実際の写真を送るのは「範囲を切り出した画像」だけ（同僚の名前を含めない）。
@@ -83,7 +83,7 @@ OcrResponse（Gemini。生の読み）
 | T7 | Codex | 確認・修正画面（強調、時刻入力、「凡例にも反映」、月全体の確認） | `src/app/review/**` |
 | T8 | Codex | 登録画面（状態機械 pending/succeeded/failed/unknown、再開、ICS） | `src/app/export/**` |
 | T9 | Claude | 1タップ自動切り出し（OpenCV.js）— 難所なので自分で設計し、必要なら調査をAntigravityへ | `src/lib/image/autocrop.ts` |
-| T10a | Claude | ログイン: Auth.js（Google、JWT、許可リスト）、`requireUser()`、Originの確認。Next.js 16 での書き方を先に確認 | `src/auth.ts`, `src/app/api/auth/**`, `src/lib/server/auth.ts` |
+| T10a | Claude | ログイン: Better Auth（Google、許可リスト、テレメトリ無効）、`requireUser()`、Originの確認、`proxy.ts`、ログイン画面。Better Auth の表の SQL（`npx auth@1.7.31 generate`）と適用スクリプト | `src/lib/server/{auth,allowlist,db,request}.ts`, `src/app/api/auth/**`, `src/app/login/**`, `src/proxy.ts`, `db/migrations/001_auth.sql`, `scripts/db-migrate.ts` |
 | T10b | Codex | スキーマのSQL（9表、複合外部キー、CASCADE）、Neonの Repository と回数カウンター | `db/migrations/001_init.sql`, `src/adapters/repo/neon.ts`, `src/adapters/usage/neon.ts` |
 | T10c | Codex | 保存・設定・登録記録のAPIと、ブラウザ側の `ServerRepository`。`services.ts` の切り替え。タイムゾーンの既定を Asia/Tokyo に | `src/app/api/{schedules,settings,exports}/**`, `src/adapters/repo/server-client.ts` |
 | T10d | Codex | Googleカレンダーの本物（GISのトークン、専用カレンダーの作成、upsert、エラーの分類） | `src/adapters/calendar/google.ts` |
@@ -159,16 +159,21 @@ OcrResponse → buildDraft()  : 各月を resolveDays → validateMonth → Draf
 
 要件 v1.1 の変更を実装する設計。
 
-- **構成**: Vercel（関数の地域 `sin1`）＋ Neon（`ap-southeast-1`、pooled 接続文字列、`@neondatabase/serverless`）＋ Auth.js（Google）。関数とDBは同じ地域に置く（利用者と関数の往復は1回、関数とDBの往復は数回あるため）。
-- **ログイン**: セッションは JWT（暗号化したCookie。セッション用の表は作らない）。`signIn` では、Googleがメールを確認済みで、かつ `ALLOWED_EMAILS`（カンマ区切り、小文字で比較）に載っている人だけを通す。通した人は `users` に upsert し、JWT に `user_id` を入れる。取り消しが必要なときは、許可リストから外す（APIごとに再確認するので効く）。全員を止めるときは `AUTH_SECRET` を変える。
+- **構成**: Vercel（関数の地域 `sin1`）＋ Neon（`ap-southeast-1`、pooled 接続文字列、`@neondatabase/serverless`）＋ Better Auth 1.7.31（Google）。関数とDBは同じ地域に置く（利用者と関数の往復は1回、関数とDBの往復は数回あるため）。
+- **ログイン**（2026-12-21 に Auth.js から Better Auth に変更）: セッションは DB（`auth.session`）に保存し、`session.cookieCache`（5分、`jwe`）で DB を見る回数を減らす。端末ごとのログインを、行を消すだけで取り消せる。
+  - 許可リスト: `user.validateUserInfo` で、新規作成・アカウントのひも付け・Google での再ログインのたびに、Google から届いた最新のメールを確かめる（確認済みで、`ALLOWED_EMAILS` に載っていること。小文字で比較）。加えて `databaseHooks.session.create.before` でも確かめ、API ごとに `requireUser()` でもう一度確かめる。
+  - Google のトークン: ログインで求める権限は `openid email profile` だけ。`account` 表のトークンは `account.encryptOAuthTokens: true` で暗号化する。カレンダーの権限は今までどおりブラウザで別に取る。
+  - テレメトリ: 既定で無効だが（ソースで確認: 環境変数 `BETTER_AUTH_TELEMETRY` か設定のどちらかが真なら有効）、設定で `telemetry.enabled: false` とし、起動時に環境変数も `0` に固定する。
+  - IP アドレス: `advanced.ipAddress.disableIpTracking` はあるが、回数制限が弱まるので使わない（セッションに IP が残る点はプライバシー説明に書く）。
+  - 表: Better Auth の4表はスキーマ `auth` に置く（`user` は PostgreSQL の予約語のため分ける）。SQL は `npx auth@1.7.31 generate`（本体と同じ版に固定）で作り、`db/migrations/001_auth.sql` としてレビューしてからコミットする。
 - **認可**: 状態を読む・変えるすべての API で `requireUser()` を呼ぶ。セッションから user_id を取り出し、許可リストも確かめる。DBに触る関数は第1引数に `userId` を取り、すべてのSQLに `WHERE user_id = $1` を入れる。子テーブルの所有者一致は、複合外部キー `(schedule_id, user_id)` などで保証する。
-- **CSRF**: Cookie は `HttpOnly`・`Secure`・`SameSite=Lax`。状態を変える API は、`Origin` が自分のサイトでなければ 403 を返す。Auth.js 自身のエンドポイントは Auth.js の対策に任せる。
+- **CSRF**: Cookie は `HttpOnly`・`Secure`・`SameSite=Lax`。状態を変える API は、`Origin` が自分のサイトでなければ 403 を返す。Better Auth 自身のエンドポイント（`/api/auth/*`）は Better Auth の Origin の確認に任せる（`advanced.disableCSRFCheck` は使わない）。
 - **分担**: 保存・設定・凡例・登録記録・共有・回数はサーバー（`/api/...`）。Googleカレンダーへの書き込みはブラウザで行い（トークンはメモリだけ）、予定ごとの結果（pending/succeeded/failed/unknown）をサーバーへ送って記録する。下書きは今までどおり IndexedDB。
-- **環境変数**: ブラウザ側は `NEXT_PUBLIC_DATA_BACKEND=local|server`（local は開発用の localStorage）。サーバー側は `DATA_BACKEND=memory|neon`、`AUTH_BACKEND=mock|authjs`、`DATABASE_URL`、`AUTH_SECRET`、`AUTH_GOOGLE_ID`、`AUTH_GOOGLE_SECRET`、`ALLOWED_EMAILS`。`ALLOWED_USER_IDS` と Supabase の変数は廃止。
+- **環境変数**: ブラウザ側は `NEXT_PUBLIC_DATA_BACKEND=local|server`（local は開発用の localStorage）。サーバー側は `DATA_BACKEND=memory|neon`、`AUTH_BACKEND=mock|better-auth`、`DATABASE_URL`、`AUTH_SECRET`（Better Auth は `BETTER_AUTH_SECRET` が無ければこれを読む）、`BETTER_AUTH_URL`、`AUTH_GOOGLE_ID`、`AUTH_GOOGLE_SECRET`、`ALLOWED_EMAILS`。`ALLOWED_USER_IDS` と Supabase の変数は廃止。
 - **回数制限**: `INSERT ... ON CONFLICT (user_id, day) DO UPDATE SET ocr_count = usage_counters.ocr_count + 1 RETURNING ocr_count` で、Gemini を呼ぶ前に原子的に加算する。アプリ全体の回数も同じ方法で、全体用の行で数える。
 - **SQL**: ORM は使わず、手書きのSQLを `db/migrations/` に置く（SQLを学ぶ目的のため）。他人のデータを読めないことのテストは、Neonの開発用ブランチ（`DATABASE_URL_TEST`）に対して行う。未設定なら飛ばす。
 - **共有（M2）**: `/api/share` がトークンのハッシュで照合し、期限・失効・確定済みを確かめ、日付・時刻・共有用タイトルだけを返す。期限の既定値は未決（要件の未決事項6）。
-- **確認すること**: このプロジェクトは Next.js 16 なので、Auth.js が対応しているかと書き方（`middleware` から `proxy` への名前の変更など）を、`node_modules/next/dist/docs/` と Auth.js の資料で実装前に確かめる。
+- **Next.js 16**: `middleware` は `proxy` に変わった（`src/proxy.ts`、Node.js で動く）。`proxy` は Cookie の有無でログイン画面へ振り分けるだけにし、本当の確認は各ページ・各 API で行う（Next.js と Better Auth の資料の推奨）。
 
 ### 凡例の初期値（本物を git に入れない、2026-12-21）
 - 本物の凡例は職場を特定できるので、`INITIAL_LEGEND_JSON`（サーバーの環境変数、1行の JSON）に置く。`src/lib/server/initial-legend.ts` が zod で検証し、無い・壊れているときは架空の `DEFAULT_LEGEND` を返す。

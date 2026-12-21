@@ -14,6 +14,8 @@
 | react / react-dom | 19.3 | 画面の部品 |
 | @google/genai | 3.11 | Gemini API の呼び出し（読み取り） |
 | zod | 4.6 | AI出力・入力値の検証 |
+| better-auth | 1.7.31 | ログイン（Googleログイン、セッション、許可リスト）。2026-12-21 導入。依存（kysely、jose など）込みで node_modules が約12MB増えた。テレメトリは設定で無効 |
+| @neondatabase/serverless | 1.2.2 | Neon（PostgreSQL）への接続ドライバー。2026-12-21 導入、約0.5MB |
 | ics | 3.13 | ICS生成用に導入。**現在は未使用**（UTF-8の折り返しを制御するため自前実装にした。`src/domain/ics.ts`）。不要なら削除してよい |
 
 ### 開発・テストだけで使うもの（devDependencies。公開されるアプリには入らない）

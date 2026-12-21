@@ -13,6 +13,8 @@
   },
   "dependencies": {
     "@google/genai": "^3.11.1",
+    "@neondatabase/serverless": "1.2.2",
+    "better-auth": "1.7.31",
     "ics": "^3.13.2",
     "next": "^16.5.3",
     "react": "^19.3.1",
