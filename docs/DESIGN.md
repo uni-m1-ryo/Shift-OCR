@@ -235,6 +235,28 @@ OcrResponse → buildDraft()  : 各月を resolveDays → validateMonth → Draf
 
 **テスト**: `withUser` の4つの分岐、各ルートの 401・403・400・413・404・正常（Repository はモック）、ID の形の拒否、`getRepositoryFor` の組み合わせの例外、`ServerRepository` の各メソッドが正しい URL・メソッド・本文で fetch すること（fetch はモック）。DB は使わない。
 
+### T10c の追補：レビューの指摘への対応（2026-12-21）
+
+`/codex:adversarial-review --base 827df48~1` の4件の指摘。1・2は Claude が修正済み（30a52d7）、3・4は以下の仕様で直す。
+1. 登録の記録は、月ごとの勤務表（`下書きID-YYYY-MM`、`monthScheduleId`）に付ける。登録画面は始める前に `prepareSchedules` で勤務表を下書きの状態で保存する（サーバーでは外部キーのため勤務表が先に要る）。
+2. `AUTH_BACKEND=better-auth` は `DATA_BACKEND=neon` と組でしか使えない（メモリの保存先は全員で1つのため）。保存の API は 500 で止まる。
+
+**3. 端末の下書きを、前のアカウントに見せない（server のときだけ）**
+- 端末の下書き（IndexedDB）と切り出し位置（`LAST_CROP_KEY`）には、持ち主が無い。セッションが切れて別のアカウントでログインすると、前の人の下書きと写真が見える。同じ端末を2人で使うときだけ起きるが、写真が入るので防ぐ。
+- 方式: 端末に「持ち主のユーザーID」を記録する（localStorage の `shiftocr.owner`）。画面を出す前に、ログイン中のユーザーIDと比べ、違えば端末のデータを全部消してから記録し直す。下書きの保存場所をアカウントごとに分ける方式は、呼び出し元が多く変更が広がるので採らない。
+- `src/lib/services.ts`: `syncLocalOwner(userId): Promise<void>` を足す。持ち主が同じなら何もしない。違う（または未記録）なら `clearLocalData()` と `localStorage.removeItem(LAST_CROP_KEY)` をしてから `shiftocr.owner` を書く。消すのに失敗したら例外（持ち主は書き換えない）。`clearLocalData` は server のときも端末の `LocalRepository` を消す（server では使わないが、残っていれば消す）。
+- 新規 `src/app/account-guard.tsx`（client）: `isServerBackend()` が偽なら、そのまま子を出す。真なら `authClient.getSession()` で利用者を確かめ、`syncLocalOwner` が終わるまで子を出さない（「確認中…」）。セッションが無ければ `/login?next=` へ移る。`syncLocalOwner` が失敗したら、子を出さずにエラーと再読み込みのボタンを出す。
+- 使う場所: `src/app/layout.tsx` で全体を包む。`usePathname` が `/login` と `/privacy`（予定）のときは、そのまま子を出す（matcher は Next.js が静的な値を求めるので共有しない。保護しない画面を列挙する方が、画面が増えたときに安全側になる）。
+- ログアウトでは持ち主を消さない（同じ人が再ログインしたら下書きを続けられる。端末のデータはログアウトで消す）。
+
+**4. ログアウトの失敗を成功として扱わない**
+- `src/app/account-menu.tsx`: 先に `authClient.signOut()` を呼び、例外か `{ error }` が返ったら、移動せず「ログアウトできませんでした。通信を確かめて、もう一度お試しください。」を出し、ボタンを戻す。成功したら `clearLocalData()` をし、失敗しても `/login` へ移る（持ち主の確認で、別のアカウントには見えないため）。ただし `/login?cleanup=failed` にして、ログイン画面で「端末のデータの一部を消せませんでした。」と知らせる。
+- 設定画面のアカウント削除（`src/app/settings/page.tsx`）も同じ順と扱いにする（`DELETE /api/me` が成功した後のサインアウトの失敗は、セッションの行が連鎖で消えているので `/login` へ移ってよい）。
+
+- 判断の部分は `src/lib/account.ts` に関数として切り出し、画面はそれを呼ぶだけにする（テストの環境は node で、画面の部品は試せないため）。例: `syncLocalOwner` の中身（持ち主の読み書きと消去を引数で受ける形）、`signOutAndClear({ signOut, clearLocalData })` が `"ok" | "signout_failed" | "cleanup_failed"` を返す、`guardTarget(pathname)`。
+
+**テスト**: `syncLocalOwner`（同じ持ち主・違う持ち主・未記録・消すのに失敗で持ち主を書き換えない）、`signOutAndClear`（成功・`{ error }`・例外・後片付けの失敗）、`guardTarget`。DB とネットワークは使わない。
+
 ### 凡例の初期値（本物を git に入れない、2026-12-21）
 - 本物の凡例は職場を特定できるので、`INITIAL_LEGEND_JSON`（サーバーの環境変数、1行の JSON）に置く。`src/lib/server/initial-legend.ts` が zod で検証し、無い・壊れているときは架空の `DEFAULT_LEGEND` を返す。
 - `GET /api/legend/initial`: ログインした許可済みの人にだけ返す（`Cache-Control: no-store`）。ブラウザは端末に凡例が無いときだけ受け取り、`LocalRepository.seedLegend()` で保存する（履歴には残さない）。`NEXT_PUBLIC_` には絶対に入れない（ブラウザ向けのコードに埋め込まれ、誰でも読めるため）。
