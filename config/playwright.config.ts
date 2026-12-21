@@ -30,6 +30,12 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 120_000,
     // Next.js は既にある環境変数を .env.local で上書きしないので、ここで読み取りの方式を固定できる
-    env: { BETTER_AUTH_URL: `http://localhost:${port}`, ...(realOcr ? {} : { OCR_PROVIDER: "mock" }) },
+    // ログイン・保存先・カレンダーも .env.local に左右されないよう、モックと端末保存に固定する
+    env: {
+      BETTER_AUTH_URL: `http://localhost:${port}`,
+      AUTH_BACKEND: "mock", DATA_BACKEND: "memory", NEXT_PUBLIC_DATA_BACKEND: "local",
+      CALENDAR_BACKEND: "mock", NEXT_PUBLIC_CALENDAR_BACKEND: "mock",
+      ...(realOcr ? {} : { OCR_PROVIDER: "mock" }),
+    },
   },
 });

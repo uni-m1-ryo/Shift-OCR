@@ -1,9 +1,10 @@
 // ブラウザ側のサービスの配線（docs/DESIGN.md「サービスの配線」）。
-// 読み取り（/api/ocr）と凡例の初期値（/api/legend/initial）はサーバー。保存・下書き・カレンダーはブラウザで動かす。
+// 保存先は端末またはサーバー。下書きは端末に保存する。
 // 画面からは必ずここを通して使い、アダプターを直接 new しない（差し替えをここ1か所にする）。
 import { LocalMockCalendar } from "@/adapters/calendar/local-mock";
 import type { CalendarEventInput, CalendarExporter } from "@/ports/calendar";
 import { LocalRepository } from "@/adapters/repo/local";
+import { ServerRepository } from "@/adapters/repo/server-client";
 import { DEFAULT_SUB_LABEL_RULES } from "@/domain/defaultLegend";
 import type { Legend } from "@/domain/types";
 import { DraftStore, indexedDbBackend } from "@/lib/draft-store";
@@ -12,6 +13,8 @@ import type { Repository } from "@/ports/repository";
 
 let draftStore: DraftStore | null = null;
 let repository: LocalRepository | null = null;
+let serverRepository: ServerRepository | null = null;
+export const isServerBackend = () => process.env.NEXT_PUBLIC_DATA_BACKEND === "server";
 
 function assertBrowser() {
   if (typeof window === "undefined") throw new Error("ブラウザ専用の機能です");
@@ -24,8 +27,8 @@ export function getDraftStore(): DraftStore {
 
 export function getRepository(): Repository & { clearAll(): Promise<void> } {
   assertBrowser();
-  const backend = process.env.NEXT_PUBLIC_DATA_BACKEND ?? "local";
-  if (backend === "supabase") throw new Error("Supabase の保存は未実装です（M1はモックで動かす）");
+  if (isServerBackend()) return (serverRepository ??= new ServerRepository());
+  if (process.env.NEXT_PUBLIC_DATA_BACKEND === "supabase") throw new Error("Supabase の保存は未実装です（M1はモックで動かす）");
   return (repository ??= new LocalRepository(window.localStorage));
 }
 
@@ -37,6 +40,7 @@ let seeding: Promise<void> | null = null;
  * 失敗しても止めない（コード内の架空の初期値で動き、次の呼び出しで再試行する）。
  */
 export function ensureInitialLegend(): Promise<void> {
+  if (isServerBackend()) return Promise.resolve();
   assertBrowser();
   getRepository(); // 生成を済ませる
   const repo = repository!;

@@ -7,7 +7,8 @@ import LegendEditor from "@/components/settings/LegendEditor";
 import { DEFAULT_SUB_LABEL_RULES } from "@/domain/defaultLegend";
 import type { Settings } from "@/domain/types";
 import { LAST_CROP_KEY } from "@/lib/scan";
-import { clearLocalData, ensureInitialLegend, getCalendarExporter, getRepository, isMockCalendar } from "@/lib/services";
+import { authClient } from "@/lib/auth-client";
+import { clearLocalData, ensureInitialLegend, getCalendarExporter, getRepository, isMockCalendar, isServerBackend } from "@/lib/services";
 import { TIMEZONE_CHOICES, validateSettings } from "@/lib/settings-form";
 
 const panel = "grid min-w-0 gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
@@ -102,14 +103,27 @@ function BasicSettings({ initial }: { initial: Settings }) {
 }
 
 function DeleteData() {
+  const server = isServerBackend();
+  const accountLabel = "アカウントとすべてのデータを削除";
   const [mock, setMock] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   async function remove() {
     const targets = "下書き、切り出し画像と位置、設定、凡例と履歴、登録の記録" + (mock ? "、モックの予定" : "");
-    if (!window.confirm(targets + "をこの端末から削除しますか？ 元に戻せません。")) return;
+    const action = server ? accountLabel : targets + "をこの端末から削除";
+    if (!window.confirm(action + "しますか？ 元に戻せません。")) return;
     setBusy(true);
     try {
+      if (server) {
+        const response = await fetch("/api/me", {
+          method: "DELETE", cache: "no-store", credentials: "same-origin",
+        });
+        if (!response.ok) throw new Error("アカウントを削除できませんでした");
+        await clearLocalData().catch(() => undefined);
+        await authClient.signOut().catch(() => undefined);
+        window.location.assign("/login");
+        return;
+      }
       await clearLocalData();
       localStorage.removeItem(LAST_CROP_KEY);
       if (mock && isMockCalendar()) getCalendarExporter().clear?.();
@@ -122,10 +136,10 @@ function DeleteData() {
   return <fieldset className={panel} disabled={busy}>
     <h2 className="text-xl font-bold">データの削除</h2>
     <p>Googleカレンダーや共有相手のカレンダーに入った予定は消えません。</p>
-    {isMockCalendar() && <label><input type="checkbox" checked={mock}
+    {!server && isMockCalendar() && <label><input type="checkbox" checked={mock}
       onChange={e => setMock(e.target.checked)} /> モックのカレンダーも消す</label>}
     <button className="cursor-pointer rounded-xl border border-red-300 px-4 py-3 font-medium text-red-800 hover:bg-red-50"
-      onClick={remove}>この端末のデータをすべて削除</button>
+      onClick={remove}>{server ? accountLabel : "この端末のデータをすべて削除"}</button>
     {error && <p role="alert" className="text-red-800">一部のデータを削除できませんでした。再読み込みして確認してください。</p>}
   </fieldset>;
 }
