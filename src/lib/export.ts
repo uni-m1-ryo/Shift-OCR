@@ -113,9 +113,10 @@ export async function runExport(o: RunExportOptions): Promise<ExportProgress> {
   if (o.signal?.aborted || items.every(item => item.status === "succeeded")) return progress(items);
 
   let calendarId: string | undefined;
+  let recreated = false;
+  let restart = false;
   async function send(event: CalendarEventInput, index: number): Promise<Pick<ExportItemState, "status" | "error">> {
     let retries = 0;
-    let recreated = false;
     let started = false;
     while (true) {
       // 保存の失敗を通信エラーとして再試行しない。
@@ -127,6 +128,7 @@ export async function runExport(o: RunExportOptions): Promise<ExportProgress> {
       try {
         if (calendarId === undefined) {
           calendarId = (await exporter.ensureCalendar()).calendarId;
+          if (recreated) restart = true;
           continue;
         }
         await exporter.upsertEvent(calendarId, event);
@@ -154,13 +156,25 @@ export async function runExport(o: RunExportOptions): Promise<ExportProgress> {
     o.onProgress?.(progress(items));
   }
 
-  for (const [i, event] of events.entries()) {
+  let failedAfterRecreation: number | undefined;
+  for (let i = 0; i < events.length;) {
     if (o.signal?.aborted) break;
-    const item = items[i]!;
-    if (item.status === "succeeded") continue;
-    const result = await send(event, i);
+    if (i === failedAfterRecreation) {
+      i++;
+      continue;
+    }
+    const { id, date, summary } = items[i]!;
+    const result = await send(events[i]!, i);
     if (result.status === "pending") break;
-    await save(i, { ...item, ...result });
+    await save(i, { id, date, summary, ...result });
+    if (restart) {
+      // 作り直した直後の失敗や結果不明は再送で上書きしない。
+      if (result.status !== "succeeded") failedAfterRecreation = i;
+      restart = false;
+      i = 0;
+    } else {
+      i++;
+    }
   }
   return progress(items);
 }

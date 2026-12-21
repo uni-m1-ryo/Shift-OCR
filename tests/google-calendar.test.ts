@@ -15,12 +15,13 @@ const body = {
   id: event.id, summary: event.summary, start: { date: event.startDate }, end: { date: event.endDate },
 };
 
-function setup(saved: typeof ref | null = null) {
+function setup(saved: typeof ref | null = null, unsaved: { current: typeof ref | null } = { current: null }) {
   const fetch = vi.fn<typeof globalThis.fetch>();
   const saveRef = vi.fn(async () => {});
+  const loadRef = vi.fn(async () => saved);
   const api = new GoogleCalendarExporter({
-    getToken: () => "mock", fetch, loadRef: async () => saved, saveRef, timeZone,
-  });
+    getToken: () => "mock", fetch, loadRef, saveRef, timeZone,
+  }, unsaved);
   const reply = (status: number, data: unknown = {}) =>
     fetch.mockResolvedValueOnce(Response.json(data, { status }));
   function requests() {
@@ -29,7 +30,7 @@ function setup(saved: typeof ref | null = null) {
       return [init?.method, url, init?.body && JSON.parse(String(init.body))];
     });
   }
-  return { api, reply, saveRef, requests, fetch };
+  return { api, reply, loadRef, saveRef, requests, fetch };
 }
 
 it("同じメールのカレンダーを確認して再利用する", async () => {
@@ -54,6 +55,31 @@ it.each([null, { ...ref, account_email: "b@example.com" }, ref])("新規作成�
   expect(t.saveRef).toHaveBeenCalledWith({ account_email: email, calendar_id: "new" });
 });
 
+it("作成直後の保存失敗後は同じIDを確認して保存し直す", async () => {
+  const unsaved = { current: null };
+  const first = setup(null, unsaved);
+  first.reply(200, { email });
+  first.reply(200, { id: ref.calendar_id });
+  first.saveRef.mockRejectedValueOnce(new Error("保存失敗"));
+  await expect(first.api.ensureCalendar()).rejects.toThrow("保存失敗");
+  const retry = setup(null, unsaved);
+  retry.reply(200, { email });
+  retry.reply(200);
+  expect((await retry.api.ensureCalendar()).calendarId).toBe(ref.calendar_id);
+  expect(retry.loadRef).not.toHaveBeenCalled();
+  expect(retry.requests().slice(1)).toEqual([["GET", base + "/a%2Fb%40c", undefined]]);
+  expect(retry.saveRef).toHaveBeenCalledWith(ref);
+  expect(unsaved.current).toBeNull();
+});
+
+it("別のメールの未保存IDは使わない", async () => {
+  const t = setup(ref, { current: { account_email: "b@example.com", calendar_id: "other" } });
+  t.reply(200, { email });
+  t.reply(200);
+  expect((await t.api.ensureCalendar()).calendarId).toBe(ref.calendar_id);
+  expect(t.saveRef).not.toHaveBeenCalled();
+});
+
 it("終日予定を作成する", async () => {
   const t = setup();
   t.reply(201);
@@ -61,11 +87,12 @@ it("終日予定を作成する", async () => {
   expect(t.requests()).toEqual([["POST", base + "/a%2Fb%40c/events", body]]);
 });
 
-it.each([{}, { summary: "変更" }, { start: body.end }, { end: body.start }, { status: "cancelled" }])(
+it.each([{}, { summary: "変更" }, { start: body.end }, { end: body.start }, { status: "cancelled" },
+  { start: { dateTime: "2026-12-01T09:00:00", timeZone }, end: { dateTime: "2026-12-01T17:00:00", timeZone } }])(
   "409 の後は変更・削除された予定だけ更新する %j", async changes => {
     const t = setup();
     t.reply(409);
-    t.reply(200, { ...body, ...changes });
+    t.reply(200, { ...body, description: "メモ", location: "病院", ...changes });
     t.reply(200);
     const changed = Object.keys(changes).length > 0;
     expect(await t.api.upsertEvent("cal", event)).toBe(changed ? "updated" : "exists");
@@ -73,9 +100,28 @@ it.each([{}, { summary: "変更" }, { start: body.end }, { end: body.start }, { 
     const item = url + "/" + event.id;
     expect(t.requests()).toEqual([
       ["POST", url, body], ["GET", item, undefined],
-      ...(changed ? [["PUT", item, { ...body, status: "confirmed" }]] : []),
+      ...(changed ? [["PATCH", item, {
+        summary: event.summary, status: "confirmed",
+        start: { date: event.startDate, dateTime: null, timeZone: null },
+        end: { date: event.endDate, dateTime: null, timeZone: null },
+      }]] : []),
     ]);
   });
+
+it("終日から時刻付きへのPATCHでdateを消す", async () => {
+  const t = setup();
+  t.reply(409);
+  t.reply(200, body);
+  t.reply(200);
+  const startDateTime = "2026-12-01T09:00:00";
+  const endDateTime = "2026-12-01T17:00:00";
+  expect(await t.api.upsertEvent("cal", { ...event, allDay: false, startDateTime, endDateTime })).toBe("updated");
+  expect(t.requests().at(-1)).toEqual(["PATCH", base + "/cal/events/" + event.id, {
+    summary: event.summary, status: "confirmed",
+    start: { dateTime: startDateTime, timeZone, date: null },
+    end: { dateTime: endDateTime, timeZone, date: null },
+  }]);
+});
 
 it("時刻付き予定はオフセット付きの応答と現地時刻で照合する", async () => {
   const t = setup();

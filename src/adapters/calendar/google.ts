@@ -4,6 +4,7 @@ import type { CalendarEventInput, CalendarExporter, UpsertResult } from "@/ports
 const calendars = "https://www.googleapis.com/calendar/v3/calendars";
 const userinfo = "https://openidconnect.googleapis.com/v1/userinfo";
 type Ref = { account_email: string; calendar_id: string };
+const unsaved: { current: Ref | null } = { current: null };
 type Options = {
   getToken(): string;
   fetch: typeof fetch;
@@ -49,7 +50,13 @@ async function rateLimited(response: Response) {
 export class GoogleCalendarExporter implements CalendarExporter {
   readonly name = "google";
 
-  constructor(private options: Options) {}
+  constructor(private options: Options, private pendingRef = unsaved) {}
+
+  private async persistRef(ref: Ref) {
+    this.pendingRef.current = ref;
+    await this.options.saveRef(ref);
+    if (this.pendingRef.current === ref) this.pendingRef.current = null;
+  }
 
   private async request(url: string, method = "GET", body?: object, allowed?: number) {
     const headers: Record<string, string> = { Authorization: `Bearer ${this.options.getToken()}` };
@@ -64,10 +71,12 @@ export class GoogleCalendarExporter implements CalendarExporter {
   async ensureCalendar() {
     const accountEmail = (await readJson(await this.request(userinfo)))?.email;
     if (typeof accountEmail !== "string" || !accountEmail) throw new Error("メールを取得できませんでした");
-    const ref = await this.options.loadRef();
+    const pending = this.pendingRef.current;
+    const ref = pending?.account_email === accountEmail ? pending : await this.options.loadRef();
     if (ref?.account_email === accountEmail) {
       const url = `${calendars}/${encodeURIComponent(ref.calendar_id)}`;
       if ((await this.request(url, "GET", undefined, 404)).ok) {
+        if (ref === pending) await this.persistRef(ref);
         return { calendarId: ref.calendar_id, accountEmail };
       }
     }
@@ -76,7 +85,7 @@ export class GoogleCalendarExporter implements CalendarExporter {
     });
     const calendarId = (await readJson(created))?.id;
     if (typeof calendarId !== "string" || !calendarId) throw new Error("カレンダーIDを取得できませんでした");
-    await this.options.saveRef({ account_email: accountEmail, calendar_id: calendarId });
+    await this.persistRef({ account_email: accountEmail, calendar_id: calendarId });
     return { calendarId, accountEmail };
   }
 
@@ -96,7 +105,13 @@ export class GoogleCalendarExporter implements CalendarExporter {
     if (current.status !== "cancelled" && current.summary === body.summary &&
         sameTime(current.start, body.start) && sameTime(current.end, body.end)) return "exists";
 
-    await this.request(eventUrl, "PUT", { ...body, status: "confirmed" });
+    const clear = ev.allDay ? { dateTime: null, timeZone: null } : { date: null };
+    await this.request(eventUrl, "PATCH", {
+      summary: body.summary,
+      start: { ...body.start, ...clear },
+      end: { ...body.end, ...clear },
+      status: "confirmed",
+    });
     return "updated";
   }
 }

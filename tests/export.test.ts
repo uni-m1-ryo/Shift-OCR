@@ -23,7 +23,7 @@ function setup(failOn?: () => Error | null) {
   return { draftId: draft.id, days, settings, exporter, repo, sleep, delays };
 }
 
-test("確定した22件を順次登録し、成功分は送信しない。別の履歴でも重複しない", async () => {
+test("確定した22件を順次登録し、全件成功後は送信しない。別の履歴でも重複しない", async () => {
   const o = setup();
   const calls = vi.spyOn(o.exporter, "upsertEvent");
   const snapshots: ExportProgress[] = [];
@@ -78,6 +78,39 @@ test("削除されたカレンダーを再作成する", async () => {
   expect(ensure).toHaveBeenCalledTimes(2);
 });
 
+test("一部成功後は別の登録先にも先頭から全件送る", async () => {
+  let count = 0;
+  const o = setup(() => ++count > 5 ? http(401) : null);
+  const first = await runExport(o);
+  expect(first).toMatchObject({ succeeded: 5, failed: 17 });
+  const exporter = new MockCalendarExporter();
+  const calls = vi.spyOn(exporter, "upsertEvent");
+  expect((await runExport({ ...o, exporter })).succeeded).toBe(22);
+  expect(calls.mock.calls.map(([, ev]) => ev.id)).toEqual(first.items.map(item => item.id));
+});
+
+test("6件目でカレンダーを作り直すと、それまでの5件も登録し直す", async () => {
+  const o = setup();
+  const send = o.exporter.upsertEvent.bind(o.exporter);
+  let count = 0;
+  vi.spyOn(o.exporter, "upsertEvent").mockImplementation(async (id, ev) => {
+    if (++count === 6) await o.exporter.deleteCalendar(id);
+    return send(id, ev);
+  });
+  const result = await runExport(o);
+  expect(result.succeeded).toBe(22);
+  expect(o.exporter.listEvents().map(ev => ev.id)).toEqual(result.items.map(item => item.id).sort());
+});
+
+test.each([[2, 0], [4, 1]])("%i回目の送信で2回目の404が起きても再作成せず失敗にする", async (second, index) => {
+  let count = 0;
+  const o = setup(() => [1, second].includes(++count) ? http(404) : null);
+  const ensure = vi.spyOn(o.exporter, "ensureCalendar");
+  const result = await runExport(o);
+  expect(result.items[index]?.status).toBe("failed");
+  expect(ensure).toHaveBeenCalledTimes(2);
+});
+
 test("書き込み後の応答が不明でも再開時の照合で重複しない", async () => {
   const o = setup();
   const send = o.exporter.upsertEvent.bind(o.exporter);
@@ -89,7 +122,7 @@ test("書き込み後の応答が不明でも再開時の照合で重複しな�
   expect(o.exporter.listEvents()).toHaveLength(22);
   expect((await loadProgress(draft.id, days, settings, o.repo)).items[0]?.status).toBe("unknown");
   expect((await runExport(o)).succeeded).toBe(22);
-  expect(calls).toHaveBeenCalledTimes(23);
+  expect(calls).toHaveBeenCalledTimes(44);
   expect(o.exporter.listEvents()).toHaveLength(22);
 });
 
