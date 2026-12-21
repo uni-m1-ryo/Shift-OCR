@@ -58,6 +58,9 @@ export function getRepository(): Repository {
 }
 
 export function getRepositoryFor(userId: string): Repository {
+  if (process.env.DATA_BACKEND === "neon" && process.env.AUTH_BACKEND !== "better-auth") {
+    throw new Error("DATA_BACKEND=neon には AUTH_BACKEND=better-auth が必要です");
+  }
   return process.env.DATA_BACKEND === "neon" ? new NeonRepository(userId) : getRepository();
 }
 

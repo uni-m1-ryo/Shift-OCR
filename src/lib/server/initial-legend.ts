@@ -15,7 +15,7 @@ const entry = z.object({
   meaning: z.string().max(100).optional(),
   night_duty: z.enum(["first", "second"]).optional(),
 });
-const legendSchema = z.record(z.string().min(1).max(16), entry)
+export const legendSchema = z.record(z.string().min(1).max(16), entry)
   .refine(l => Object.entries(l).every(([k, v]) => k === v.label), "キーと label が一致しない");
 
 export type InitialLegendSource = "env" | "default";
