@@ -292,6 +292,39 @@ OcrResponse → buildDraft()  : 各月を resolveDays → validateMonth → Draf
 
 **テスト**: GoogleCalendarExporter（ref あり・無し・メール違い・カレンダー 404 で作り直し・insert 成功・409 で同じ／違う／削除済み・403 の rate limit を 429 に・その他のエラーで本文を漏らさない）、google-token（期限、権限不足、error_callback、時間切れ）、`shiftEventId` が base32hex の条件を満たすこと、設定の zod が `google_calendar` を受けて保存で消えないこと。fetch と GIS はモック。ネットワークは使わない。
 
+### T10e：公開（2026-12-21）
+
+**コードの側（済み）**: `vercel.json` で関数を `sin1` に置く。`/privacy`（ログイン不要。`proxy.ts` の対象外、`AccountGuard` の `guardTarget` でも除外済み）に、保存する場所と消し方を書く。ログイン画面からリンクする。
+
+**Vercel の環境変数（Production）**
+
+| キー | 本番の値 | 注意 |
+|---|---|---|
+| `OCR_PROVIDER` | `gemini` | |
+| `OCR_ENABLED` | `true` | 緊急停止は `false` にして再デプロイ |
+| `OCR_DAILY_LIMIT_PER_USER` / `OCR_DAILY_LIMIT_GLOBAL` | `20` / `50`（手元と同じ） | |
+| `GEMINI_API_KEY` | 本物の鍵 | 秘密（Sensitive にする） |
+| `GEMINI_MODEL` | 空でよい | |
+| `NEXT_PUBLIC_DATA_BACKEND` | `server` | ビルド時に埋め込まれる。変えたら再デプロイ |
+| `DATA_BACKEND` | `neon` | |
+| `AUTH_BACKEND` | `better-auth` | 上2つと組で変える |
+| `NEXT_PUBLIC_CALENDAR_BACKEND` | `google` | ビルド時に埋め込まれる |
+| `CALENDAR_BACKEND` | `mock` | サーバー側は使わない |
+| `DATABASE_URL` | 本番用の Neon の pooled 接続文字列 | 秘密。手元の開発用とは別のブランチにする |
+| `AUTH_SECRET` | 新しく作った値（手元と同じ値にしない） | 秘密 |
+| `BETTER_AUTH_URL` | `https://<本番のドメイン>` | 末尾に `/` を付けない |
+| `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | 手元と同じ OAuth クライアント | SECRET は秘密 |
+| `ALLOWED_EMAILS` | 本人と友人のメール | |
+| `INITIAL_LEGEND_JSON` | 本物の凡例（1行の JSON） | `NEXT_PUBLIC_` を付けない |
+| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | `AUTH_GOOGLE_ID` と同じ値 | |
+| `DATABASE_URL_TEST` / `MOCK_OCR_SAMPLE` | 入れない | 開発専用 |
+
+**手順**
+1. 本番の DB に表を作る: `DATABASE_URL_PROD=<本番の接続文字列> npx tsx scripts/db-migrate.ts --target prod`（接続文字列はファイルに書かない）。
+2. 上の環境変数を入れて、再デプロイする（`NEXT_PUBLIC_` は入れた後のビルドでしか効かない）。
+3. Google Cloud の OAuth クライアントに、生成元 `https://<本番のドメイン>` と、リダイレクト URI `https://<本番のドメイン>/api/auth/callback/google` を足す。
+4. 本番で通しの確認: ログイン → 許可リスト外のアカウントが弾かれる → 撮影・読み取り → 確認 → Google カレンダーに登録 → ログアウト → アカウント削除。
+
 ### 凡例の初期値（本物を git に入れない、2026-12-21）
 - 本物の凡例は職場を特定できるので、`INITIAL_LEGEND_JSON`（サーバーの環境変数、1行の JSON）に置く。`src/lib/server/initial-legend.ts` が zod で検証し、無い・壊れているときは架空の `DEFAULT_LEGEND` を返す。
 - `GET /api/legend/initial`: ログインした許可済みの人にだけ返す（`Cache-Control: no-store`）。ブラウザは端末に凡例が無いときだけ受け取り、`LocalRepository.seedLegend()` で保存する（履歴には残さない）。`NEXT_PUBLIC_` には絶対に入れない（ブラウザ向けのコードに埋め込まれ、誰でも読めるため）。

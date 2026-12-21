@@ -50,6 +50,7 @@ function LoginForm() {
       {busy ? "Googleに移動しています…" : "Googleでログイン"}
     </button>
     <p className="text-sm text-slate-600">使えるのは、登録したGoogleアカウントだけです。</p>
+    <p className="text-sm"><a href="/privacy" className="text-teal-800 underline">プライバシーについて</a></p>
   </div>;
 }
 
