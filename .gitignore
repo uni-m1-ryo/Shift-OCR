@@ -1,0 +1,13 @@
+.env*
+node_modules/
+test-photos/
+*.jpg
+*.jpeg
+*.png
+*.heic
+data/
+!.env.example
+.next/
+*.tsbuildinfo
+next-env.d.ts
+.playwright/

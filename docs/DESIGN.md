@@ -1,0 +1,186 @@
+# 設計書（M1：許可した人が使える）
+
+要件は [docs/requirements.md](requirements.md)（v1.0）。この文書は「どう作るか」と「作業の分け方」。
+決定（2026-12-17）: 共有期限は7日、共有ページはログイン不要、罫線検出（1タップ選択）に挑戦する、Gemini APIキーは `.env.local` に設定済み。
+変更（2026-12-21）: DBは Neon、ログインは Auth.js（JWT）、権限はサーバー側で確認。DBと関数はシンガポール。主な利用者は日本在住の友人。詳細は「DB・ログイン・公開（T10）」。
+
+## 方針：アカウントが要る部分はモックで作り、後で差し替える
+
+外部サービス（Gemini・Neon・Google）は、すべて `src/ports/` のインターフェース越しに使う。
+実装は `src/adapters/` に置き、`src/config.ts` が環境変数で選ぶ。ドメインのロジック（`src/domain/`）は外部を一切知らない。
+
+| 差し替え口 | インターフェース | mock（先に作る） | 本物（後） | 選ぶ環境変数 |
+|---|---|---|---|---|
+| 読み取り | `OcrProvider` | `tests/fixtures/sample-2026-12.json` を返す | Gemini（`@google/genai`） | `OCR_PROVIDER=mock\|gemini` |
+| 保存 | `Repository` | メモリ／localStorage | Neon（サーバー経由） | `DATA_BACKEND=memory\|neon` |
+| カレンダー | `CalendarExporter` | メモリ（登録した予定を一覧できる） | Google Calendar API | `CALENDAR_BACKEND=mock\|google` |
+| ログイン | `Auth` | 固定ユーザー | Auth.js（Google、JWT）＋許可リスト | `AUTH_BACKEND=mock\|authjs` |
+
+- `.env.local` の値（特にAPIキー）は、AIに渡さず、ログ・画面にも出さない。依頼文でも「`.env*` を読むな」と明記する。
+- Geminiだけは本物を試せる状態（キー設定済み）。ただし実際の写真を送るのは「範囲を切り出した画像」だけ（同僚の名前を含めない）。
+
+## ディレクトリ
+
+```
+src/domain/    型・凡例変換・検証・宿直ペア・予定の組み立て・ICS・予定ID（純粋関数。外部を知らない）
+src/ports/     差し替え口のインターフェース
+src/adapters/  mock と本物の実装
+src/app/       Next.js（画面とRoute Handler）
+src/config.ts  環境変数でアダプターを選ぶ
+tests/         vitest。tests/fixtures に正解データ
+config/        ツールの設定（vitest）。Next.js・TypeScript・PostCSS・package.json は規約でルート固定
+scripts/       開発用スクリプト（テスト画像の切り出し、Gemini実験）
+docs/          要件定義書・設計書・レビュー記録・検証キット（docs/validation）
+data/          手元専用（git管理外）: input=元画像, work=切り出し後
+```
+
+## データの形
+
+型は `src/domain/types.ts`（確定済み。変更したらここも直す）。流れは次のとおり。
+
+```
+OcrResponse（Gemini。生の読み）
+  → resolveDays()  凡例で時刻に変換、◎〇祝給を反映      → ResolvedDay[]（flags 付き）
+  → validate()     欠落・重複・曜日・異常長・重なり・宿直ペア・集計照合 → flags を足す
+  → 確認画面       flags がある日を強調、全部確認 ＋「この月の内容で正しい」 → confirmed
+  → buildEvents()  予定（終日の有給、休日給の付記など）にする → CalendarEventInput[]
+  → CalendarExporter.upsertEvent / ICS
+```
+
+### ルール（要件の確定内容）
+- 凡例の初期値: 本物はサーバーの環境変数 `INITIAL_LEGEND_JSON`（git に入れない）。`src/domain/defaultLegend.ts` は架空の凡例で、テスト・モック・予備に使う（下の「凡例の初期値（本物を git に入れない）」）。宿直は `night_duty` の first（1日目）と second（2日目）がペア。AIの `start/end` は参考値で、凡例の変換を正とする（食い違えば `legend_time_mismatch`）。
+- `label` はNFKCをかけない（`Ⓝ` と `N` を区別）。
+- 下段 `◎`: 上段が勤務でも、その日は `leave`（終日の「有給」予定。`register_full_leave=false` なら登録しない）。
+- 下段 `〇`: 半日。開始は凡例どおり、終了は `settings.half_day_end`（13:00）。必ず `half_leave_needs_check`（warn）。
+- 下段 `祝給`（既定。`休給` も同じ扱い）: 勤務なら `title_suffix="（休日給）"`。上段が「休」なら矛盾で `off_with_holiday_pay`（warn）。
+- 下段 `出`: 表示のみ。
+- 上段が勤務で下段に「休」系の記号がある日は `work_with_off_sub`（warn）。
+- 宿直: 1日目の翌日は2日目。違えば（月末の1日目を除く）`night_pair_broken`。1日目のない（前日が1日目でない）2日目も同様（月初1日の2日目は前月末の1日目と組むので除く）。`totals_seen.night_duty_count` と1日目の回数が違えば `total_mismatch`。
+- 異常な長さ: 14時間超（凡例で定義された勤務は対象外）。開始＝終了は `zero_length`。終了が開始より前なら、凡例で `ends_next_day` なら翌日、そうでなければ `end_before_start`（error）。
+- `error` は直すまで登録不可、`warn` は確認したら登録可。
+
+## 画像の切り出し（F2）
+
+1. 端末で向き・傾きを補正（EXIF、罫線から傾きを推定）。**テスト画像の1枚目は約0.65°傾いている**（`scripts/crop-sample.ts` の `deg` 参照）。
+2. 手動選択（先に作る）: 日付見出し（日・曜日の2段）と自分の行（上下2段）を2つの枠で指定。
+3. 1タップ選択（後で作る・挑戦）: 名前を1回タップ → OpenCV.js で罫線を検出 → 行（上下2段）と見出しを自動で切り出す。失敗したら2へ。
+4. 枠の外を塗りつぶし → 縮小 → JPEG（3MB以下、EXIFなし）。見出しと行を縦に並べた1枚にする（`scripts/crop-sample.ts` が見本）。
+5. 低解像度の写真は読み取りの前に警告する（`checkResolution`: 長辺1000px未満は「足りない」、1600px未満は「低め」）。実画像で傾き推定は -0.65°（手作業の値と一致、84ms）。テスト画像の2枚目（384×512、2027年1月）はこの検証用。
+
+## 作業の分け方（上から順に。1回の依頼は数ファイル）
+
+各タスクの「完了条件」は `npm test` と `npm run typecheck` が通ること。
+
+| # | 担当 | 内容 | 主なファイル |
+|---|---|---|---|
+| T0 | Claude | 土台・型・ポート・初期値・正解データ・本書 | 済み |
+| T1 | Codex | 凡例変換 `resolveDays`（◎〇祝給・半日・翌日またぎ込み）、予定ID、予定の組み立て `buildEvents` | `src/domain/{resolve,eventId,events}.ts`, tests |
+| T2 | Codex | 検証 `validate`（欠落・重複・曜日・異常長・重なり・宿直ペア・集計）、AI出力のzodスキーマ | `src/domain/{validate,nightDuty,schema}.ts`, tests |
+| T3 | Codex | ICS生成（UID・DTSTAMP・CRLF・75オクテット折り返し・日本語）、夏時間の扱い | `src/domain/{ics,dst}.ts`, tests |
+| T4 | Codex | mockアダプター3種＋`config.ts`、OCR Route Handler（JPEG・3MB検証、1日の回数を先に原子的に加算、緊急停止スイッチ、zod検証、1回だけ再試行） | `src/adapters/**`, `src/config.ts`, `src/app/api/ocr/route.ts` |
+| T5 | Claude→Codex | Geminiアダプター（JSONスキーマ固定、プロンプトインジェクション対策）。まず実画像1枚で試す | `src/adapters/ocr/gemini.ts` |
+| T6 | Codex | 手動切り出しUI＋端末での傾き補正・塗りつぶし・縮小・JPEG化 | `src/app/scan/**`, `src/lib/image/**` |
+| T7 | Codex | 確認・修正画面（強調、時刻入力、「凡例にも反映」、月全体の確認） | `src/app/review/**` |
+| T8 | Codex | 登録画面（状態機械 pending/succeeded/failed/unknown、再開、ICS） | `src/app/export/**` |
+| T9 | Claude | 1タップ自動切り出し（OpenCV.js）— 難所なので自分で設計し、必要なら調査をAntigravityへ | `src/lib/image/autocrop.ts` |
+| T10a | Claude | ログイン: Auth.js（Google、JWT、許可リスト）、`requireUser()`、Originの確認。Next.js 16 での書き方を先に確認 | `src/auth.ts`, `src/app/api/auth/**`, `src/lib/server/auth.ts` |
+| T10b | Codex | スキーマのSQL（9表、複合外部キー、CASCADE）、Neonの Repository と回数カウンター | `db/migrations/001_init.sql`, `src/adapters/repo/neon.ts`, `src/adapters/usage/neon.ts` |
+| T10c | Codex | 保存・設定・登録記録のAPIと、ブラウザ側の `ServerRepository`。`services.ts` の切り替え。タイムゾーンの既定を Asia/Tokyo に | `src/app/api/{schedules,settings,exports}/**`, `src/adapters/repo/server-client.ts` |
+| T10d | Codex | Googleカレンダーの本物（GISのトークン、専用カレンダーの作成、upsert、エラーの分類） | `src/adapters/calendar/google.ts` |
+| T10e | Claude | 公開: Vercel（`sin1`）、環境変数、OAuthのURI、プライバシー説明ページ、本番での通し確認 | `vercel.json`, `src/app/privacy/**` |
+
+## 検証の約束
+- 委譲した結果は `git diff` を読み、意図しない変更（特に `.env*`、依存追加、無関係なファイル）がないか確認してから採用する。
+- 区切りで `/codex:adversarial-review`。
+- 精度テスト用の画像は `data/` に置き、リポジトリに入れない。
+
+## 実験記録
+
+### Geminiで実画像を読む（2026-12-17、`scripts/try-gemini.ts`）
+入力: テスト画像1枚目（令和8年12月）から、**名前の列を除いて**「日付・曜日の見出し＋1人2段の行」だけを切り出した1枚（傾き-0.65°補正、約1.8k×0.25k px）。正解は `tests/fixtures/sample-2026-12.json`（人の目で読んだもの）。
+
+| モデルID | 上段 | 下段 | 集計(宿直4/休日9) | 所要 | 備考 |
+|---|---|---|---|---|---|
+| gemini-3.1-flash-lite | 31/31 | 31/31 | 一致 | 3.7秒 | **既定にする** |
+| gemini-3.5-flash | 31/31 | 31/31 | 一致 | 30秒 | 思考トークン2113 |
+| gemini-4-hydrogen | 31/31 | 31/31 | 一致 | 59秒 | 思考トークン1255。遅い |
+| gemini-2.5-flash | — | — | — | — | 新規利用者には提供終了（404） |
+
+- 結論: 切り出しが良ければ軽量モデルで十分。精度の差は1枚では出なかった（10枚の正解セットで再確認する。未決事項5）。
+- `.env.local` の `GEMINI_MODEL` には表示名（`Gemini 4 Hydrogen`）が入っている。APIが受け付けるのはID（`gemini-4-hydrogen`）。`config.ts` は小文字化・空白→ハイフンで正規化して受け付け、既定は `gemini-3.1-flash-lite` とする。
+- テスト画像2枚目（2027年1月、384×512）は低解像度。切り出しても文字が読めない見込みなので、「解像度不足」の警告の検証に使う。
+- テスト画像1枚目では、本人が指定した行をテストに使う（2026-12-17 決定）。その正解は人の目で確認済みで、`data/fixtures/`（git 管理外）に置く。
+
+### パイプライン通し実験（2026-12-17、`scripts/e2e-sample.ts`）
+切り出し画像 → `GeminiOcrProvider`（gemini-3.1-flash-lite）→ `parseOcrResponse` → `resolveDays` → `validateMonth` → `buildEvents`。結果: 2.6秒、31日すべて正解と一致、フラグなし、登録予定22件（勤務19＋終日有給3）。
+- `gemini-4-hydrogen` は一度 503（混雑）を返した。OCR Route Handler で「最大2回の試行」を行い、試行ごとに回数制限を消費する。1回目は `GEMINI_MODEL`、2回目は既定の `gemini-3.1-flash-lite`（主モデルが既定と同じなら同じモデルで再試行）。
+- **表題を含まない切り出しでは `year_month_evidence` が null になり、モデルは曜日の並びから月を推測する。** T6/T7では、evidence が null のとき、確認画面で年月を必ずユーザーに選ばせる（既定は翌月）。表題の位置を切り出しに含められるなら、そのほうがよい（T9の自動切り出しで検討）。
+
+## 画面の設計（M1の完成まで）
+
+### ルートと流れ
+| ルート | 内容 |
+|---|---|
+| `/` | ホーム: 最近の読み取り（下書き・確定済み）、「新しく読み取る」、設定へのリンク |
+| `/scan` | 画像を選ぶ → 向き・傾きの補正 → 範囲の選択（手動2枠／1タップ自動）→ 縮小・JPEG化 → `/api/ocr` → 下書きを保存 → `/review/<id>` |
+| `/review/[id]` | 確認・修正（月ごとのタブ、強調、時刻入力、凡例の差分、月全体の確認） |
+| `/export/[id]` | 登録（Googleカレンダー／ICS）。確定済みの月だけ |
+| `/settings` | 表記名、タイムゾーン、半日の終了時刻、凡例の編集と履歴、データ削除 |
+| `/mock-calendar` | （モード=mockのときだけ）モックのカレンダーに入った予定の一覧。登録の動作確認用 |
+
+### サービスの配線（ブラウザ側）
+- （2026-12-21 変更）**DBはサーバー経由**。Repository の本物は、ブラウザでは API を呼ぶだけの `ServerRepository`。CalendarExporter は**ブラウザ側**のまま（Googleのトークンをブラウザのメモリにだけ置くため）。
+- `src/lib/services.ts` が `NEXT_PUBLIC_DATA_BACKEND`（`local`既定 / `server`）と `NEXT_PUBLIC_CALENDAR_BACKEND`（`mock`既定 / `google`）で選ぶ。
+- `LocalRepository`（`src/adapters/repo/local.ts`）: localStorage に保存する Repository。モックのカレンダーも localStorage に永続化（再読み込みしても残る）。
+- 下書きは `src/lib/draft-store.ts`（IndexedDB、7日で自動削除、登録完了・ログアウトで削除）。型は `src/domain/draft.ts`。
+
+### 状態の流れ（`src/lib/review.ts` の純粋関数で実装し、画面は薄くする）
+```
+OcrResponse → buildDraft()  : 各月を resolveDays → validateMonth → DraftMonth
+編集操作     → applyEdit()   : 時刻・記号・勤務/休み・行の追加削除 → user_edited、再検証（validateMonth を再実行）、month_confirmed=false
+確認         → confirmMonth(): error が残っていれば拒否。warn は reviewed_dates に全部入っていること
+凡例の差分   → diffLegend()  : legend_found と保存済み凡例の差（追加・変更）。「更新する」が既定
+登録         → runExport()   : 状態機械（pending/succeeded/failed/unknown）、再開、指数バックオフ
+```
+
+### 画像処理（`src/lib/image/`、純粋関数はNodeでテストできる形）
+- `skew.ts`: グレースケール配列から傾き（度）を推定（射影プロファイル法）。
+- `geometry.ts`: 枠の座標の計算（回転後の座標変換、見出し＋行の縦並べ、縮小サイズ）。
+- `grid.ts`（T9）: 罫線の検出と「名前をタップ → 行と見出しの枠」の自動提案。OpenCV.js（約8MB）は使わず、まず自前の射影プロファイル法で試す。足りなければ OpenCV.js に切り替える。
+- ブラウザ専用（canvas）の部分は薄いラッパーにして、ロジックを持たせない。
+
+### 1タップ選択（T9、2026-12-17、`scripts/grid-sample.ts`）
+`src/lib/image/grid.ts`（自前の射影プロファイル法。OpenCV.js は不要だった）。手順: 傾き補正（`skew.ts`、実画像 -0.65°）→ 横罫線の候補 → タップした位置の左右（名前の列）を横切る線だけを残す → 間隔の中央値の6割より近い線を捨てる → タップを挟む2本が自分の行、上へ高さの揃った区画をたどった一番上が見出し。
+- 実画像の12人全員について、名前の列（x=120〜200）をタップすると行と見出しを正しく切り出せた（各9〜18ms）。手作業の切り出しより良い（曜日の段が欠けず、集計の列も入る）。
+- 試行で分かったこと: (1) 横線の判定を「同じ行の左右の平均」と比べると線そのものが平均に入って検出できない → 上下の画素と比べる。(2) 紙のたわみで1px単位の連続区間は途切れる → 上下1pxの幅を許して割合で数える。(3) 職種名の細かい文字列は罫線と同じくらい連続して見え（0.92）、太さでも区別できない → **間隔の規則性**で捨てる。表の下端の二重線も同じ規則で1本になる。(4) 見出しの下端の線は名前の列で薄い（0.49）→ 横切りの判定は0.45。
+- 限界: 名前の列の外（日付のセル）をタップすると、上段・下段を分ける線も横切るため誤る。画面では「自分の名前をタップ」と案内し、提案した枠を表示して確認させる（手で直せる）。見出しが1段だけの表など、見出しと行の高さが大きく違う表は見出しを見つけられない（null → 手動選択）。
+
+## DB・ログイン・公開（T10、2026-12-21 決定）
+
+要件 v1.1 の変更を実装する設計。
+
+- **構成**: Vercel（関数の地域 `sin1`）＋ Neon（`ap-southeast-1`、pooled 接続文字列、`@neondatabase/serverless`）＋ Auth.js（Google）。関数とDBは同じ地域に置く（利用者と関数の往復は1回、関数とDBの往復は数回あるため）。
+- **ログイン**: セッションは JWT（暗号化したCookie。セッション用の表は作らない）。`signIn` では、Googleがメールを確認済みで、かつ `ALLOWED_EMAILS`（カンマ区切り、小文字で比較）に載っている人だけを通す。通した人は `users` に upsert し、JWT に `user_id` を入れる。取り消しが必要なときは、許可リストから外す（APIごとに再確認するので効く）。全員を止めるときは `AUTH_SECRET` を変える。
+- **認可**: 状態を読む・変えるすべての API で `requireUser()` を呼ぶ。セッションから user_id を取り出し、許可リストも確かめる。DBに触る関数は第1引数に `userId` を取り、すべてのSQLに `WHERE user_id = $1` を入れる。子テーブルの所有者一致は、複合外部キー `(schedule_id, user_id)` などで保証する。
+- **CSRF**: Cookie は `HttpOnly`・`Secure`・`SameSite=Lax`。状態を変える API は、`Origin` が自分のサイトでなければ 403 を返す。Auth.js 自身のエンドポイントは Auth.js の対策に任せる。
+- **分担**: 保存・設定・凡例・登録記録・共有・回数はサーバー（`/api/...`）。Googleカレンダーへの書き込みはブラウザで行い（トークンはメモリだけ）、予定ごとの結果（pending/succeeded/failed/unknown）をサーバーへ送って記録する。下書きは今までどおり IndexedDB。
+- **環境変数**: ブラウザ側は `NEXT_PUBLIC_DATA_BACKEND=local|server`（local は開発用の localStorage）。サーバー側は `DATA_BACKEND=memory|neon`、`AUTH_BACKEND=mock|authjs`、`DATABASE_URL`、`AUTH_SECRET`、`AUTH_GOOGLE_ID`、`AUTH_GOOGLE_SECRET`、`ALLOWED_EMAILS`。`ALLOWED_USER_IDS` と Supabase の変数は廃止。
+- **回数制限**: `INSERT ... ON CONFLICT (user_id, day) DO UPDATE SET ocr_count = usage_counters.ocr_count + 1 RETURNING ocr_count` で、Gemini を呼ぶ前に原子的に加算する。アプリ全体の回数も同じ方法で、全体用の行で数える。
+- **SQL**: ORM は使わず、手書きのSQLを `db/migrations/` に置く（SQLを学ぶ目的のため）。他人のデータを読めないことのテストは、Neonの開発用ブランチ（`DATABASE_URL_TEST`）に対して行う。未設定なら飛ばす。
+- **共有（M2）**: `/api/share` がトークンのハッシュで照合し、期限・失効・確定済みを確かめ、日付・時刻・共有用タイトルだけを返す。期限の既定値は未決（要件の未決事項6）。
+- **確認すること**: このプロジェクトは Next.js 16 なので、Auth.js が対応しているかと書き方（`middleware` から `proxy` への名前の変更など）を、`node_modules/next/dist/docs/` と Auth.js の資料で実装前に確かめる。
+
+### 凡例の初期値（本物を git に入れない、2026-12-21）
+- 本物の凡例は職場を特定できるので、`INITIAL_LEGEND_JSON`（サーバーの環境変数、1行の JSON）に置く。`src/lib/server/initial-legend.ts` が zod で検証し、無い・壊れているときは架空の `DEFAULT_LEGEND` を返す。
+- `GET /api/legend/initial`: ログインした許可済みの人にだけ返す（`Cache-Control: no-store`）。ブラウザは端末に凡例が無いときだけ受け取り、`LocalRepository.seedLegend()` で保存する（履歴には残さない）。`NEXT_PUBLIC_` には絶対に入れない（ブラウザ向けのコードに埋め込まれ、誰でも読めるため）。
+- Neon に移ったら（T10b・T10c）、初回ログインで `workplaces.legend` に同じ値を入れる。
+- モックの読み取りは、`MOCK_OCR_SAMPLE`（`data/` 以下の JSON だけ）があればそれを返す。本物の凡例と本物の見本は組で使い、無ければ架空の凡例と架空の見本の組になる。
+
+### 通しテスト（Playwright）で見つかった不具合（2026-12-17）
+`npm run e2e`（読み取りはモック）と `E2E_REAL_OCR=1 npm run e2e`（本物のGemini）で、PC・スマホ相当の両方を通した。モックでは通ったが、本物で2件の不具合が出た。
+1. **見出しの代わりに同僚の行を送っていた（個人情報）**。画面は解析用に長辺1200pxへ縮小した画像で罫線を検出する。その大きさでは表の上端の二重線（約4px間隔）が1本にまとめられ、平均した位置（インクの無い所）を指したため、見出しを見失い、1人目の行を見出しとして送った。Nodeの実験は等倍（1125×1490）だけで、この大きさを試していなかった。
+   - 修正: 近い2本は平均せず先の1本を残す。検出は常に長辺約1200pxに縮小して行う。**見出しの上に表の縦線が並んでいたら（＝人の行を選んでいる）提案をやめて手動選択に戻す**安全網を追加。
+   - 確認: 563〜3576pxの9段階の大きさで12人全員を試し、すべて正しいか、提案なし（手動へ）になった（`scripts/grid-scales.ts`）。誤った見出しを返す大きさは無くなった。通しテストに「送った画像から曜日が28日以上読めること」（見出しが入っている証拠）を追加。
+   - 影響: 修正前の本物の通しテストで、1人目の行（名前とシフト）を含む画像を Gemini に計5回送った（有料枠）。
+2. **年月が1か月ずれる**。切り出しに表題が無いと、Geminiは画面の手がかり（既定=翌月）に従い 2027-01 と返した。さらに曜日の項目が任意だったため曜日を返さず、ずれを検出できなかった。
+   - 修正: Geminiの出力で曜日を必須にし、見出しから読むよう指示。`src/domain/yearMonth.ts` で、読めた曜日がすべて合う月を近い順に探し、根拠（表題）が無いときはその月に付け替えて下書きを作る（年月の確認はユーザーに求めたまま）。
