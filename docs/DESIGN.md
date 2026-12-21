@@ -178,6 +178,35 @@ OcrResponse → buildDraft()  : 各月を resolveDays → validateMonth → Draf
 - **共有（M2）**: `/api/share` がトークンのハッシュで照合し、期限・失効・確定済みを確かめ、日付・時刻・共有用タイトルだけを返す。期限の既定値は未決（要件の未決事項6）。
 - **Next.js 16**: `middleware` は `proxy` に変わった（`src/proxy.ts`、Node.js で動く）。`proxy` は Cookie の有無でログイン画面へ振り分けるだけにし、本当の確認は各ページ・各 API で行う（Next.js と Better Auth の資料の推奨）。
 
+### T10b の仕様：アプリの表と Neon の保存処理（2026-12-21）
+
+**表（`db/migrations/002_app.sql`、手書き）**。`user_id` はすべて `text not null references "auth_user"(id) on delete cascade`。時刻は `timestamptz`。
+| 表 | 列 | 制約・備考 |
+|---|---|---|
+| profiles | user_id（主キー）, settings jsonb, updated_at | 1人1行。`Settings` をそのまま入れる |
+| workplaces | id uuid（`gen_random_uuid()`）, user_id, name text 既定 '既定の職場', legend jsonb, created_at, updated_at | M1 は1人1つ（`unique (user_id)`）。`unique (id, user_id)` を子の複合外部キー用に持つ |
+| legend_history | id bigserial, workplace_id, user_id, legend jsonb, saved_at | `(workplace_id, user_id)` → workplaces の複合外部キー（cascade）。古い順に返す |
+| schedules | id text（端末で作った UUID）, user_id, year_month text（`YYYY-MM` の check）, status text（draft/confirmed の check）, confirmed_at, created_at, updated_at | 主キー (id)。`unique (id, user_id)` |
+| shifts | schedule_id, user_id, position int, date date, day_status text, start_time text, end_time text, ends_next_day bool, label text, sub_label text, user_edited bool, data jsonb（`ResolvedDay` 全体） | 主キー (schedule_id, position)。`(schedule_id, user_id)` → schedules の複合外部キー（cascade）。`saveSchedule` は同じ schedule の行を消して入れ直す（1トランザクション） |
+| calendar_exports | schedule_id, user_id, event_id text, status text（pending/succeeded/failed/unknown の check）, last_error text, updated_at | 主キー (schedule_id, event_id)。`(schedule_id, user_id)` → schedules の複合外部キー（cascade）。**キーは日付ではなく予定ID**（`Repository.getExportStatus` の第2引数は実際には `CalendarEventInput.id`） |
+| share_links | id uuid, user_id, schedule_id, token_hash text unique, expires_at, revoked_at, created_at | M2 用に表だけ作る。`(schedule_id, user_id)` → schedules の複合外部キー（cascade） |
+| usage_counters | user_id, day date, ocr_count int not null default 0 | 主キー (user_id, day) |
+| usage_global | day date（主キー）, ocr_count int not null default 0 | アプリ全体の回数。auth_user を参照しないので別の表 |
+
+**保存処理**
+- `src/adapters/repo/neon.ts`: `class NeonRepository implements Repository`。`constructor(userId: string, pool = getPool())`。**すべての SQL に `user_id = $1` を入れる**（他人の行は読めない・書けない）。値は必ずパラメーター（`$n`）で渡し、文字列連結で SQL を作らない。
+  - `getSettings`: 行が無ければ `DEFAULT_SETTINGS`。`saveSettings`: upsert。
+  - `getLegend`: workplaces の行が無ければ、`getInitialLegend().legend`（`src/lib/server/initial-legend.ts`）で作ってから返す（初回の凡例の初期値。`insert ... on conflict (user_id) do nothing` の後に読み直す）。
+  - `saveLegend`: 1トランザクションで、今の凡例を legend_history に入れてから置き換える。`listLegendHistory`: `{ at: saved_at の ISO 文字列, legend }[]`、古い順。
+  - `saveSchedule` / `getSchedule` / `listSchedules`: shifts を position 順に `data` から `days` に戻す。`listSchedules` は confirmed_at の新しい順でなくてよい（画面で並べ替えている）。
+  - `getExportStatus` / `setExportStatus`: calendar_exports の upsert。schedule がその人のものでなければ書けない（複合外部キーで失敗させ、例外にする）。
+- `src/adapters/usage/neon.ts`: `class NeonUsageCounter implements UsageCounter`。1トランザクションで、本人の行を `insert ... on conflict (user_id, day) do update set ocr_count = usage_counters.ocr_count + 1 where usage_counters.ocr_count < $perUser returning ocr_count`。返らなければ rollback して false。続けて usage_global も同じ形で、返らなければ rollback して false。両方返れば commit して true。新規の行は `ocr_count = 1` で入るので、上限が 0 のときは先に false を返す。
+- `src/config.ts`: `DATA_BACKEND=neon` のとき、`getRepositoryFor(userId)` が `NeonRepository`、`getUsageCounter()` が `NeonUsageCounter` を返す。memory のときは今までどおり（`getRepositoryFor` は userId を無視して MemoryRepository の共有インスタンス）。既存の `getRepository()` は残す。
+
+**テスト**
+- 通常の `npm test` は DB を使わない（`tests/db/` を除外）。DB のテストは `tests/db/*.test.ts` に置き、`npm run test:db`（`config/vitest.db.config.ts`。`.env.local` があれば `process.loadEnvFile` で読み、`DATABASE_URL_TEST` が無ければ全部 skip）で、**テスト用ブランチ**に対して実行する。各テストは自分で作った行（`smoke-` や乱数を付けた user id）だけを作って消す。
+- 確かめること: 各メソッドの往復、凡例の初回の初期値と履歴、**他人の schedule・凡例・登録記録が読めない／書けない**（userId を変えた NeonRepository で）、他人の schedule_id に対する setExportStatus は例外、auth_user を消すと全部消える、`tryConsume` を同時に30回呼んで上限20ちょうどだけ true（本人と全体の両方）。
+
 ### 凡例の初期値（本物を git に入れない、2026-12-21）
 - 本物の凡例は職場を特定できるので、`INITIAL_LEGEND_JSON`（サーバーの環境変数、1行の JSON）に置く。`src/lib/server/initial-legend.ts` が zod で検証し、無い・壊れているときは架空の `DEFAULT_LEGEND` を返す。
 - `GET /api/legend/initial`: ログインした許可済みの人にだけ返す（`Cache-Control: no-store`）。ブラウザは端末に凡例が無いときだけ受け取り、`LocalRepository.seedLegend()` で保存する（履歴には残さない）。`NEXT_PUBLIC_` には絶対に入れない（ブラウザ向けのコードに埋め込まれ、誰でも読めるため）。
