@@ -8,6 +8,7 @@ import { DEFAULT_SUB_LABEL_RULES } from "@/domain/defaultLegend";
 import type { Settings } from "@/domain/types";
 import { LAST_CROP_KEY } from "@/lib/scan";
 import { authClient } from "@/lib/auth-client";
+import { signOutAndClear } from "@/lib/account";
 import { clearLocalData, ensureInitialLegend, getCalendarExporter, getRepository, isMockCalendar, isServerBackend } from "@/lib/services";
 import { TIMEZONE_CHOICES, validateSettings } from "@/lib/settings-form";
 
@@ -119,9 +120,10 @@ function DeleteData() {
           method: "DELETE", cache: "no-store", credentials: "same-origin",
         });
         if (!response.ok) throw new Error("アカウントを削除できませんでした");
-        await clearLocalData().catch(() => undefined);
-        await authClient.signOut().catch(() => undefined);
-        window.location.assign("/login");
+        const result = await signOutAndClear({
+          signOut: () => authClient.signOut(), clearLocalData, accountDeleted: true,
+        });
+        window.location.assign(result === "cleanup_failed" ? "/login?cleanup=failed" : "/login");
         return;
       }
       await clearLocalData();

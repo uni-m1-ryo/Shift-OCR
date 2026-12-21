@@ -3,6 +3,7 @@
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
+import { isServerBackend } from "@/lib/services";
 
 const messages: Record<string, string> = {
   not_allowed: "このGoogleアカウントでは利用できません。登録したアカウントでログインしてください。",
@@ -35,6 +36,9 @@ function LoginForm() {
   }
 
   return <div className="grid gap-4">
+    {isServerBackend() && params.get("cleanup") === "failed" && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">
+      端末のデータの一部を消せませんでした。
+    </p>}
     {error && <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">
       {messages[error] ?? "ログインできませんでした。もう一度お試しください。"}
     </p>}

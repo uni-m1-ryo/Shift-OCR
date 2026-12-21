@@ -8,6 +8,8 @@ import { ServerRepository } from "@/adapters/repo/server-client";
 import { DEFAULT_SUB_LABEL_RULES } from "@/domain/defaultLegend";
 import type { Legend } from "@/domain/types";
 import { DraftStore, indexedDbBackend } from "@/lib/draft-store";
+import { syncLocalOwner as syncOwner } from "@/lib/account";
+import { LAST_CROP_KEY } from "@/lib/scan";
 import type { ReviewContext } from "@/lib/review";
 import type { Repository } from "@/ports/repository";
 
@@ -29,6 +31,10 @@ export function getRepository(): Repository & { clearAll(): Promise<void> } {
   assertBrowser();
   if (isServerBackend()) return (serverRepository ??= new ServerRepository());
   if (process.env.NEXT_PUBLIC_DATA_BACKEND === "supabase") throw new Error("Supabase の保存は未実装です（M1はモックで動かす）");
+  return getLocalRepository();
+}
+
+function getLocalRepository() {
   return (repository ??= new LocalRepository(window.localStorage));
 }
 
@@ -69,7 +75,20 @@ export async function loadReviewContext(): Promise<ReviewContext> {
 
 /** 端末内のデータをすべて消す（設定画面の「データ削除」、ログアウト時） */
 export async function clearLocalData(): Promise<void> {
-  await Promise.all([getDraftStore().clearAll(), getRepository().clearAll()]);
+  const server = isServerBackend();
+  await Promise.all([getDraftStore().clearAll(), (server ? getLocalRepository() : getRepository()).clearAll()]);
+  if (server) localStorage.removeItem(LAST_CROP_KEY);
+}
+
+const OWNER_KEY = "shiftocr.owner";
+
+export async function syncLocalOwner(userId: string): Promise<void> {
+  if (!isServerBackend()) return;
+  await syncOwner(userId, {
+    readOwner: () => localStorage.getItem(OWNER_KEY),
+    writeOwner: id => localStorage.setItem(OWNER_KEY, id),
+    clearLocalData,
+  });
 }
 
 export function newId(): string {
