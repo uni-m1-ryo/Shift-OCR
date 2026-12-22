@@ -35,7 +35,7 @@
 
 | もの | 場所 | 大きさ | 用途 | 消し方 |
 |---|---|---|---|---|
-| Playwright のブラウザ一式（chromium-1259、chromium_headless_shell-1259、ffmpeg-1013、winldd-1007） | `C:\Users\Noah4\AppData\Local\ms-playwright` | 約979MB | 通しテストでアプリを実際のブラウザで動かす | `npx playwright uninstall --all`、またはフォルダごと削除 |
+| Playwright のブラウザ一式（chromium-1259、chromium_headless_shell-1259、ffmpeg-1013、winldd-1007） | `%LOCALAPPDATA%\ms-playwright` | 約979MB | 通しテストでアプリを実際のブラウザで動かす | `npx playwright uninstall --all`、またはフォルダごと削除 |
 
 ### Playwright のブラウザを消すとき
 
@@ -46,7 +46,7 @@ npx playwright uninstall --all
 ```
 
 - 消した後に通しテスト（`npm run e2e`）を動かすには、`npx playwright install chromium` で入れ直す。
-- `node_modules` を先に消すと、このコマンドは使えない。そのときは `C:\Users\Noah4\AppData\Local\ms-playwright` フォルダをそのまま削除する。
+- `node_modules` を先に消すと、このコマンドは使えない。そのときは `%LOCALAPPDATA%\ms-playwright` フォルダをそのまま削除する。
 
 ※ 導入前の見積もり（約150MB）より大きかった。Chromium 本体のほかに、画面なしで動く版・動画記録用の ffmpeg・補助ツールが一緒に入るため。
 

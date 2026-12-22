@@ -2,7 +2,7 @@
 
 要件は [docs/requirements.md](requirements.md)（v1.0）。この文書は「どう作るか」と「作業の分け方」。
 決定（2026-12-17）: 共有期限は7日、共有ページはログイン不要、罫線検出（1タップ選択）に挑戦する、Gemini APIキーは `.env.local` に設定済み。
-変更（2026-12-21）: DBは Neon、ログインは Better Auth（DBセッション）、権限はサーバー側で確認。DBと関数はシンガポール。主な利用者は日本在住の友人。詳細は「DB・ログイン・公開（T10）」。
+変更（2026-12-21）: DBは Neon、ログインは Better Auth（DBセッション）、権限はサーバー側で確認。DBと関数はシンガポール。主な利用者は日本在住。詳細は「DB・ログイン・公開（T10）」。
 
 ## 方針：アカウントが要る部分はモックで作り、後で差し替える
 
@@ -290,7 +290,7 @@ OcrResponse → buildDraft()  : 各月を resolveDays → validateMonth → Draf
 
 **4. あなたが Google Cloud でやること（コードの外）**
 - 「Google Calendar API」を有効にする。
-- OAuth 同意画面のデータアクセスに `calendar.app.created` を足す。テストユーザーに友人のメールを入れる（公開前のテスト状態のまま使う）。
+- OAuth 同意画面のデータアクセスに `calendar.app.created` を足す。テストユーザーに利用者のメールを入れる（公開前のテスト状態のまま使う）。
 - OAuth クライアントの「承認済みの JavaScript 生成元」に `http://localhost:3000` と本番の URL を入れる。
 
 **テスト**: GoogleCalendarExporter（ref あり・無し・メール違い・カレンダー 404 で作り直し・insert 成功・409 で同じ／違う／削除済み・403 の rate limit を 429 に・その他のエラーで本文を漏らさない）、google-token（期限、権限不足、error_callback、時間切れ）、`shiftEventId` が base32hex の条件を満たすこと、設定の zod が `google_calendar` を受けて保存で消えないこと。fetch と GIS はモック。ネットワークは使わない。
@@ -343,7 +343,7 @@ Codex の adversarial review（`--base 899cced`）の3点。どれもコード�
 | `AUTH_SECRET` | 新しく作った値（手元と同じ値にしない） | 秘密 |
 | `BETTER_AUTH_URL` | `https://<本番のドメイン>` | 末尾に `/` を付けない |
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | 手元と同じ OAuth クライアント | SECRET は秘密 |
-| `ALLOWED_EMAILS` | 本人と友人のメール | 個人情報なので秘密（Sensitive にする） |
+| `ALLOWED_EMAILS` | 開発者と利用者のメール | 個人情報なので秘密（Sensitive にする） |
 | `INITIAL_LEGEND_JSON` | 本物の凡例（1行の JSON） | `NEXT_PUBLIC_` を付けない |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | `AUTH_GOOGLE_ID` と同じ値 | |
 | `DATABASE_URL_TEST` / `MOCK_OCR_SAMPLE` | 入れない | 開発専用 |
@@ -490,7 +490,7 @@ Codex の adversarial review（`--base dc6782a`）の3点。どれもコード�
 
 ## 画面のデザイン「勤務表」（2026-12-22）
 
-友人がスマホで、紙のシフト表と見比べながら使う。紙と同じ「罫線で区切った1枚の表」を全画面の形にする。機能・データの処理・文言・読み上げ用の名前は変えない。
+利用者がスマホで、紙のシフト表と見比べながら使う。紙と同じ「罫線で区切った1枚の表」を全画面の形にする。機能・データの処理・文言・読み上げ用の名前は変えない。
 
 - **置き場所**: 色と共通の部品は `src/app/globals.css` だけで決める。画面側は部品のクラスと配置だけを書き、色コードや Tailwind の既定色（teal・slate など）を直接使わない（切り出しの枠の青と橙は、写真の上で見分けるための色なので例外）。
 - **色**: 紙 `#FFFFFF`、地 `#EEF2F5`、表の見出し `#E1E9EF`、罫線 `#C9D3DB`、文字 `#1D2B36`、補足 `#4F606D`、操作 `#1F5673`、要確認 `#FFF0C2`、誤り `#FBE9E7`、手動で変更 `#E3EEF5`。

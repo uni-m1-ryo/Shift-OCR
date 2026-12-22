@@ -1,31 +1,82 @@
 # シフトOCR
 
-紙のシフト表を写真に撮り、自分のシフトをGoogleカレンダー（またはICS）に登録するアプリ。
+紙で配られるシフト表を写真に撮るだけで、自分のシフトをカレンダーに登録できる Web アプリです。
+手打ちの手間と写し間違いをなくすために作りました。個人開発で、少人数での利用を想定しています。
 
-- 要件: [docs/requirements.md](docs/requirements.md)
-- 設計・作業の分け方・実験記録: [docs/DESIGN.md](docs/DESIGN.md)
-- レビュー記録: [docs/review-log.md](docs/review-log.md)
-- 導入したアプリ・ツールの記録: [docs/tools.md](docs/tools.md)
+## できること
 
-## 開発
+- **撮影・切り出し**: 表の中の自分の名前をタップすると、傾きを直し、自分の行と日付の見出しを切り出します。うまくいかないときは手で直せます。
+- **読み取り**: 切り出した画像を Gemini API で読み取り、記号（例: `F`、`休`）を凡例に従って時刻に変換します。
+- **確認・修正**: 1か月分を一覧で表示し、曜日の不一致や凡例に無い記号など、怪しい日を色で示します。確認が済むまで登録できません。
+- **登録**: 専用の「シフト」カレンダーを Google カレンダーに作って登録します。やり直しても予定は重複しません。
+- **ICS のダウンロード**: iPhone の標準カレンダーや TimeTree に取り込めます。
+- **共有リンク**: 1か月分の勤務だけを、ログインなしで見られるリンクにします。7日で無効になり、途中で無効にもできます。
 
-```
+スマホと PC の両方で使えます。
+
+## プライバシーのための工夫
+
+- 外部に送るのは、端末の中で切り出した画像だけです。送る前に、同僚の名前が入っていないかを画面で確認します。
+- 元の写真はサーバーに送りません。切り出した画像も、サーバーには保存しません（端末の下書きには最長7日残ります）。
+- Google カレンダーの権限は、このアプリが作ったカレンダーだけに絞っています。トークンは保存しません。
+- ログインできるのは、許可リストに載せたアカウントだけです。
+
+シフト表を撮影して外部の AI に送ってよいかは、勤務先の規則を確認してください。
+
+## 使っている技術
+
+| 用途 | 技術 |
+|---|---|
+| 画面・サーバー | Next.js 16、React 19、TypeScript、Tailwind CSS 4 |
+| 読み取り | Gemini API |
+| ログイン | Better Auth（Google ログイン） |
+| データベース | Neon（PostgreSQL） |
+| カレンダー | Google Calendar API、ICS |
+| テスト | Vitest、Playwright |
+| 公開先 | Vercel |
+
+## 手元で動かす
+
+Node.js 20.9 以上が必要です。外部サービスは既定で仮の部品（モック）になっているので、API キーやデータベースが無くても一通り試せます。
+
+```bash
 npm install
-cp .env.example .env.local   # 値を入れる（.env.local はコミットしない）
-npm run dev                  # 開発サーバー
-npm test                     # テスト（vitest。設定は config/vitest.config.ts）
-npm run typecheck
+cp .env.example .env.local
+npm run dev
 ```
 
-外部サービス（Gemini・Supabase・Google）は `src/ports` の差し替え口越しに使い、既定はモック。切り替えは環境変数（`.env.example` 参照）。
+http://localhost:3000 を開きます。モックの読み取りは、どの画像を選んでも架空の1か月分を返します。
 
-## フォルダ
+本物のサービスにつなぐときは、`.env.local` に値を入れます。項目の説明は [.env.example](.env.example) に、データベースの準備と公開の手順は [docs/DESIGN.md](docs/DESIGN.md) にあります。モックのログインは開発専用で、本番では使えません。
+
+`.env.local` には秘密の値が入ります。コミットしないでください。
+
+## テスト
+
+```bash
+npm test            # 単体テスト
+npm run typecheck   # 型の確認
+npm run e2e         # 画面の通しテスト（初回は npx playwright install chromium が必要）
+npm run test:db     # データベースのテスト（DATABASE_URL_TEST が必要）
+```
+
+撮影から登録までの通しテストは、手元だけに置いた写真を使うため、写真が無い環境では自動で飛ばされます。
+
+## フォルダの構成
 
 | フォルダ | 内容 |
 |---|---|
-| `src/` | アプリ本体（domain / ports / adapters / app） |
-| `tests/` | テストと正解データ |
-| `config/` | ツールの設定 |
-| `scripts/` | 開発用スクリプト |
-| `docs/` | 文書（要件・設計・検証キット） |
-| `data/` | 手元専用の画像（git管理外） |
+| `src/domain/` | シフトの変換・検証・予定の組み立て（画面や外部サービスに依存しない処理） |
+| `src/ports/`、`src/adapters/` | 外部サービスの差し替え口と、その実装（本物とモック） |
+| `src/app/`、`src/components/` | 画面と API |
+| `src/lib/` | 画像処理、下書きの保存、サーバー側の共通処理 |
+| `db/` | データベースの定義 |
+| `tests/`、`e2e/` | 単体テストと通しテスト（データは架空のもの） |
+| `docs/` | 要件、設計、開発の記録 |
+
+## 文書
+
+- [要件](docs/requirements.md)
+- [設計と実験の記録](docs/DESIGN.md)
+- [要件のレビュー記録](docs/review-log.md)
+- [導入したツールの記録](docs/tools.md)
