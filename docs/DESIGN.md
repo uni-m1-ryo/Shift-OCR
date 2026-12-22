@@ -87,7 +87,7 @@ OcrResponse（Gemini。生の読み）
 | T10b | Codex | スキーマのSQL（9表、複合外部キー、CASCADE）、Neonの Repository と回数カウンター | `db/migrations/001_init.sql`, `src/adapters/repo/neon.ts`, `src/adapters/usage/neon.ts` |
 | T10c | Codex | 保存・設定・登録記録のAPIと、ブラウザ側の `ServerRepository`。`services.ts` の切り替え。アカウント削除（タイムゾーンの既定 Asia/Tokyo は対応済み） | `src/app/api/{schedules,settings,exports}/**`, `src/adapters/repo/server-client.ts` |
 | T10d | Codex | Googleカレンダーの本物（GISのトークン、専用カレンダーの作成、upsert、エラーの分類） | `src/adapters/calendar/google.ts` |
-| T10e | Claude | 公開: Vercel（`sin1`）、環境変数、OAuthのURI、プライバシー説明ページ、本番での通し確認 | `vercel.json`, `src/app/privacy/**` |
+| T10e | Claude | 公開: Vercel（`sin1`）、環境変数、OAuthのURI、プライバシー説明ページ、本番での通し確認（2026-12-22 済み） | `vercel.json`, `src/app/privacy/**` |
 
 ## 検証の約束
 - 委譲した結果は `git diff` を読み、意図しない変更（特に `.env*`、依存追加、無関係なファイル）がないか確認してから採用する。
@@ -340,7 +340,7 @@ Codex の adversarial review（`--base 899cced`）の3点。どれもコード�
 | `AUTH_SECRET` | 新しく作った値（手元と同じ値にしない） | 秘密 |
 | `BETTER_AUTH_URL` | `https://<本番のドメイン>` | 末尾に `/` を付けない |
 | `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | 手元と同じ OAuth クライアント | SECRET は秘密 |
-| `ALLOWED_EMAILS` | 本人と友人のメール | |
+| `ALLOWED_EMAILS` | 本人と友人のメール | 個人情報なので秘密（Sensitive にする） |
 | `INITIAL_LEGEND_JSON` | 本物の凡例（1行の JSON） | `NEXT_PUBLIC_` を付けない |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | `AUTH_GOOGLE_ID` と同じ値 | |
 | `DATABASE_URL_TEST` / `MOCK_OCR_SAMPLE` | 入れない | 開発専用 |
