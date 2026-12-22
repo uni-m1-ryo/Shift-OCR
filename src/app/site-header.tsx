@@ -1,7 +1,7 @@
 "use client";
 
 // 上の帯。ロゴを押すとホームに戻る。
-// ホームではアプリ名が見出しになる。ページの中に「ホームに戻る」がある画面（撮影・設定・プライバシー）では、
+// ホームではアプリ名が見出しになる。ページの中に「ホームに戻る」がある画面（撮影・設定・過去の記録・プライバシー）では、
 // 処理中に離れてしまわないよう、押せない表示にする。ログインと共有ページには出さない。
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -18,7 +18,7 @@ export function Logo({ className = "size-7" }: { className?: string }) {
 }
 
 const hidden = new Set(["/login", "/share"]);
-const plain = new Set(["/scan", "/settings", "/privacy"]);
+const plain = new Set(["/scan", "/settings", "/history", "/privacy"]);
 const brand = "flex min-h-11 items-center gap-2.5 font-bold";
 
 export function SiteHeader() {
