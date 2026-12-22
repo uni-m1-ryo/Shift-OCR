@@ -9,6 +9,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MemoryRepository } from "@/adapters/repo/memory";
 import { NeonRepository } from "@/adapters/repo/neon";
+import { MemoryShareStore } from "@/adapters/share/memory";
+import { NeonShareStore } from "@/adapters/share/neon";
+import type { ShareStore } from "@/ports/share";
 import { NeonUsageCounter } from "@/adapters/usage/neon";
 import { MemoryUsageCounter } from "@/adapters/usage/memory";
 import type { Auth } from "@/ports/auth";
@@ -23,6 +26,7 @@ const memory = globalThis as typeof globalThis & {
   shiftAuth?: Auth;
   shiftBetterAuthAuth?: Auth;
   shiftUsage?: UsageCounter;
+  shiftShareStore?: ShareStore;
 };
 
 /**
@@ -80,6 +84,11 @@ export function getAuth(): Auth {
   if (process.env.AUTH_BACKEND === "better-auth") return memory.shiftBetterAuthAuth ??= new BetterAuthAuth();
   if (process.env.NODE_ENV === "production") throw new Error("本番環境ではmock認証を使用できません");
   return memory.shiftAuth ??= new MockAuth();
+}
+
+export function getShareStore(): ShareStore {
+  if (process.env.DATA_BACKEND === "neon") return new NeonShareStore();
+  return memory.shiftShareStore ??= new MemoryShareStore(getRepository());
 }
 
 export function getUsageCounter(): UsageCounter {

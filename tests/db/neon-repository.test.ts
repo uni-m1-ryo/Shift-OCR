@@ -106,7 +106,7 @@ describe.skipIf(!connectionString)("NeonRepository", () => {
     expect((await owner.listLegendHistory()).map(h => h.legend)).toEqual([initial]);
     await owner.saveSchedule(schedule);
     await owner.setExportStatus(schedule.id, "a", "pending");
-    await pool.query("insert into share_links (user_id, schedule_id, token_hash) values ($1, $2, $3)",
+    await pool.query("insert into share_links (user_id, schedule_id, token_hash, expires_at) values ($1, $2, $3, now() + interval '7 days')",
       [ids[0], schedule.id, randomUUID()]);
     await pool.query("insert into usage_counters (user_id, day) values ($1, $2)", [ids[0], day.date]);
     await pool.query("delete from auth_user where id = $1", [ids[0]]);
