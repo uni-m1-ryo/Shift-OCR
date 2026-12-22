@@ -65,7 +65,9 @@ describe("signOutAndClear", () => {
   });
 });
 
-it("guardTarget はログインとプライバシーの画面だけを除外する", () => {
+it("guardTarget はログイン、プライバシー、共有の画面だけを除外する", () => {
+  expect(guardTarget("/share")).toBe(false);
+  expect(guardTarget("/share/other")).toBe(true);
   expect(guardTarget("/login")).toBe(false);
   expect(guardTarget("/privacy")).toBe(false);
   for (const path of ["/", "/settings", "/login/other", "/new"]) expect(guardTarget(path)).toBe(true);

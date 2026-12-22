@@ -5,13 +5,55 @@ import Link from "next/link";
 import type { Draft } from "@/domain/draft";
 import type { ScheduleRecord } from "@/ports/repository";
 import { summarizeMonth } from "@/lib/review-view";
-import { getDraftStore, getRepository, isMockCalendar } from "@/lib/services";
+import { getDraftStore, getRepository, isMockCalendar, isServerBackend } from "@/lib/services";
+import { createShare } from "@/lib/share-client";
 import { describeHistory } from "@/lib/settings-form";
 import { AccountMenu } from "./account-menu";
 
 const panel = "grid min-w-0 content-start gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
 const row = "flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4";
 const primary = "rounded-xl bg-teal-700 px-4 py-3 text-center font-bold text-white hover:bg-teal-800";
+
+function ShareButton({ scheduleId }: { scheduleId: string }) {
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function issue() {
+    setBusy(true);
+    setMessage("");
+    try {
+      setUrl(await createShare(scheduleId));
+    } catch {
+      setMessage("共有リンクを作れませんでした。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setMessage("コピーしました。");
+    } catch {
+      setMessage("リンクを選択してコピーしてください。");
+    }
+  }
+
+  return <div className="grid w-full min-w-0 gap-2">
+    {url ? <>
+      <div className="flex gap-2">
+        <input aria-label="共有リンク" readOnly value={url} onFocus={e => e.target.select()}
+          className="min-w-0 flex-1 rounded-lg border border-slate-300 p-2" />
+        <button className={primary} onClick={copy}>コピー</button>
+      </div>
+      <p className="text-sm">7日間有効。あとから表示はできません。無効にするには<Link
+        href="/settings" className="font-bold text-teal-700 underline">設定へ</Link></p>
+    </> : <button className="justify-self-start font-bold text-teal-700 disabled:opacity-50"
+      disabled={busy} onClick={issue}>共有リンクを作る</button>}
+    {message && <p role="status">{message}</p>}
+  </div>;
+}
 
 export default function Home() {
   const [drafts, setDrafts] = useState<Draft[] | null>();
@@ -65,6 +107,7 @@ export default function Home() {
           <strong>{s.year_month}</strong>
           <span>勤務 {s.days.filter(d => d.status === "work").length}件</span>
           <span className="text-sm text-slate-600">確定 {s.confirmed_at ? describeHistory(s.confirmed_at) + " UTC" : "日時不明"}</span>
+          {isServerBackend() && <ShareButton scheduleId={s.id} />}
         </div>)}
     </section>
     <nav className="flex flex-wrap justify-between gap-3 font-bold text-teal-700">

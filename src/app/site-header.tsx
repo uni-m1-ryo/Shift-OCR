@@ -16,7 +16,7 @@ export function Logo({ className = "size-7" }: { className?: string }) {
   </svg>;
 }
 
-const hidden = new Set(["/", "/login", "/scan", "/settings", "/privacy"]);
+const hidden = new Set(["/", "/login", "/scan", "/settings", "/privacy", "/share"]);
 
 export function SiteHeader() {
   const pathname = usePathname();

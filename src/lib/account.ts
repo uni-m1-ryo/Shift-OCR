@@ -1,5 +1,5 @@
 export function guardTarget(pathname: string): boolean {
-  return pathname !== "/login" && pathname !== "/privacy";
+  return pathname !== "/login" && pathname !== "/privacy" && pathname !== "/share";
 }
 
 export async function syncLocalOwner(userId: string, storage: {

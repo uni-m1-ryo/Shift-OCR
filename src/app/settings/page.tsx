@@ -9,6 +9,8 @@ import type { Settings } from "@/domain/types";
 import { LAST_CROP_KEY } from "@/lib/scan";
 import { authClient } from "@/lib/auth-client";
 import { signOutAndClear } from "@/lib/account";
+import { listShares, revokeShare } from "@/lib/share-client";
+import type { ShareLink } from "@/ports/share";
 import { clearLocalData, ensureInitialLegend, getCalendarExporter, getRepository, isMockCalendar, isServerBackend } from "@/lib/services";
 import { TIMEZONE_CHOICES, validateSettings } from "@/lib/settings-form";
 
@@ -61,8 +63,55 @@ function Contents() {
           </div>)}
       </dl>
     </section>
+    {isServerBackend() && <ShareSettings />}
     <DeleteData />
   </>;
+}
+
+function ShareSettings() {
+  const [links, setLinks] = useState<ShareLink[] | null>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    listShares().then(list => { if (active) setLinks(list); })
+      .catch(() => { if (active) setLinks(null); });
+    return () => { active = false; };
+  }, []);
+
+  async function revoke(link: ShareLink) {
+    if (!window.confirm(link.year_month + "の共有リンクを無効にしますか？")) return;
+    setBusy(true);
+    setError("");
+    try {
+      await revokeShare(link.id);
+      const revoked_at = new Date().toISOString();
+      setLinks(list => list?.map(item => item.id === link.id ? { ...item, revoked_at } : item));
+    } catch {
+      setError("共有リンクを無効にできませんでした。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className={panel}>
+    <h2 className="text-xl font-bold">共有リンク</h2>
+    {links === undefined ? loading : links === null ? <p role="alert">共有リンクを読み込めませんでした。</p> :
+      !links.length ? <p>共有リンクはありません。</p> : links.map(link => {
+        const expires = new Date(link.expires_at);
+        const status = link.revoked_at ? "無効" : expires.getTime() <= Date.now() ? "期限切れ" : "有効";
+        return <div key={link.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
+          <div>
+            <strong>{link.year_month}　{status}</strong>
+            <p className="text-sm">作成日時 {new Date(link.created_at).toLocaleString("ja-JP")}</p>
+            <p className="text-sm">期限 {expires.toLocaleString("ja-JP")}</p>
+          </div>
+          {status === "有効" && <button disabled={busy} onClick={() => revoke(link)}
+            className="rounded-xl border border-red-300 px-4 py-3 text-red-800 hover:bg-red-50">無効にする</button>}
+        </div>;
+      })}
+    {error && <p role="alert" className="text-red-800">{error}</p>}
+  </section>;
 }
 
 function BasicSettings({ initial }: { initial: Settings }) {
