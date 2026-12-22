@@ -30,13 +30,13 @@ export function AccountMenu() {
     window.location.assign(result === "cleanup_failed" ? "/login?cleanup=failed" : "/login");
   }
 
-  return <div className="flex flex-wrap items-center justify-end gap-3 text-sm text-slate-600">
+  return <div className="flex flex-wrap items-center justify-end gap-3 text-sm text-sub">
     <span className="break-all">{data.user.email}</span>
     <button type="button" onClick={signOut} disabled={busy}
-      className="rounded-lg border border-slate-300 px-3 py-1 font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60">
+      className="btn">
       ログアウト
     </button>
-    {failed && <p role="alert" className="text-red-800">
+    {failed && <p role="alert" className="text-danger">
       ログアウトできませんでした。通信を確かめて、もう一度お試しください。
     </p>}
   </div>;

@@ -37,9 +37,9 @@ function useTouchDevice() {
   }, () => window.matchMedia(touchQuery).matches, () => false);
 }
 
-const button = "cursor-pointer rounded-xl border border-slate-300 px-4 py-3 font-medium hover:bg-slate-50 disabled:cursor-default disabled:opacity-50";
-const primary = "cursor-pointer rounded-xl bg-teal-700 px-4 py-3 font-bold text-white hover:bg-teal-800 disabled:cursor-default disabled:opacity-50";
-const panel = "grid min-w-0 content-start gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
+const button = "btn";
+const primary = "btn btn-primary";
+const panel = "sheet";
 
 export default function ScanPage() {
   const router = useRouter();
@@ -197,37 +197,41 @@ export default function ScanPage() {
     }
   }
 
-  const alert = error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>;
+  const alert = error && <p role="alert" className="notice notice-danger text-sm">{error}</p>;
   const image = scan?.image;
+  const step = preview ? 3 : scan ? 2 : 1;
   return (
-    <main className="mx-auto max-w-6xl px-5 py-8 text-slate-900">
-      {!busy && <Link href="/" className="mb-4 inline-block text-sm font-bold text-teal-700">ホームに戻る</Link>}
-      <p className="mb-2 text-sm font-bold text-teal-700">シフト表の読み取り　{preview ? "3" : scan ? "2" : "1"} / 3</p>
-      <h1 className="mb-6 text-2xl font-bold">{preview ? "送る画像を確認" : scan ? "範囲を選ぶ" : "画像を選ぶ"}</h1>
+    <main className={`page ${scan ? "max-w-6xl" : "max-w-xl"}`}>
+      {!busy && <Link href="/" className="back">ホームに戻る</Link>}
+      <p className="mt-1 text-sm font-bold text-sub">シフト表の読み取り　{step} / 3</p>
+      <div aria-hidden="true" className="my-2 grid max-w-xl grid-cols-3 gap-1">
+        {[1, 2, 3].map(n => <span key={n} className={`h-1.5 ${n <= step ? "bg-accent" : "bg-line"}`} />)}
+      </div>
+      <h1 className="page-title mb-4">{preview ? "送る画像を確認" : scan ? "範囲を選ぶ" : "画像を選ぶ"}</h1>
       {!scan || !image ? (
-        <fieldset disabled={!!busy} className={panel + " max-w-lg"}>
+        <fieldset disabled={!!busy} className={panel}>
           {pending ? <>
-            <p role="alert" className="text-amber-800">{warning}</p>
+            <p role="alert" className="notice notice-warn">{warning}</p>
             <button aria-label="このまま続ける" className={primary} onClick={() => prepare(pending)}>このまま続ける</button>
             <button aria-label="画像を選び直す" className={button} onClick={reset}>画像を選び直す</button>
           </> : <>
             <p>明るい場所で真上から、表全体が入るように撮影してください。</p>
-            <label className={primary + " text-center has-focus-visible:ring-2"}>
+            <label className={primary}>
               写真・ファイルを選ぶ
               <input aria-label="写真・ファイルを選ぶ" className="sr-only" type="file" accept="image/*" onChange={choose} />
             </label>
-            {touch && <label className={button + " text-center has-focus-visible:ring-2"}>
+            {touch && <label className={button}>
               カメラで撮る
               <input aria-label="カメラで撮る" className="sr-only" type="file" accept="image/*" capture="environment" onChange={choose} />
             </label>}
-            <p className="text-sm text-slate-600">画像は端末で切り出します。送信前に範囲を確認できます。</p>
+            <p className="text-sm text-sub">画像は端末で切り出します。送信前に範囲を確認できます。</p>
           </>}
           {busy && <p role="status">{busy}</p>}
           {alert}
         </fieldset>
       ) : (
         <div className="grid items-start gap-6 md:grid-cols-[minmax(0,1fr)_20rem]">
-          <div className="min-w-0 rounded-lg bg-slate-100 py-6 ring-1 ring-slate-200">
+          <div className="min-w-0 rounded-md border border-line bg-head py-6">
             {preview ? <CanvasView image={preview} label="送る画像のプレビュー" /> :
               <CropEditor image={image} header={crop?.header ?? null} row={crop?.row ?? null}
                 mode={manual ? "manual" : "tap"} onTap={tap}
@@ -236,8 +240,8 @@ export default function ScanPage() {
           <fieldset disabled={!!busy} className={panel}>
             {preview ? <>
               <p>この画像だけが送られます。<strong>同僚の名前が入っていないか確認してください</strong>。</p>
-              <label className="grid gap-2 text-sm font-semibold">対象月の手がかり
-                <input type="month" className="min-w-0 rounded-lg border border-slate-300 p-3 text-base"
+              <label className="grid gap-2 text-sm font-bold">対象月の手がかり
+                <input type="month" className="field font-normal"
                   value={month} onChange={e => setMonth(e.target.value)} />
               </label>
               <button aria-label="読み取る" className={primary} disabled={!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)}
@@ -247,7 +251,7 @@ export default function ScanPage() {
             </> : <>
               {manual ? <p>日付と曜日、自分の行の上下2段を囲んでください。枠の内側を動かし、四隅で大きさを調整できます。</p>
                 : crop ? <p>この範囲でよければ送る画像を確認して「読み取る」。違えば「手で直す」。</p>
-                : <p>表の中の<strong className="text-teal-800">自分の名前</strong>をタップしてください。</p>}
+                : <p>表の中の<strong className="text-accent">自分の名前</strong>をタップしてください。</p>}
               {crop && <button aria-label="送る画像を確認" className={primary} onClick={confirmRange}>送る画像を確認</button>}
               <button className={button} aria-label={manual ? "タップで選び直す" : "手で直す"}
                 onClick={() => {
@@ -259,15 +263,15 @@ export default function ScanPage() {
               {last && <button className={button} aria-label="前回の位置を使う" onClick={() => edit({
                 header: fromRelative(last.header, image), row: fromRelative(last.row, image),
               })}>前回の位置を使う</button>}
-              <div className="flex items-center justify-between gap-1 border-t border-slate-200 pt-4 text-sm">
+              <div className="flex items-center justify-between gap-1 border-t border-line pt-4 text-sm">
                 <button aria-label="左に0.5度回転" className={button} onClick={() => prepare(scan.source, scan.angle - .5)}>−0.5°</button>
                 <span>補正 {scan.angle.toFixed(2)}°</span>
                 <button aria-label="右に0.5度回転" className={button} onClick={() => prepare(scan.source, scan.angle + .5)}>＋0.5°</button>
               </div>
-              {crop && <p className="text-xs text-slate-600">角度を変えると枠はリセットされます。</p>}
+              {crop && <p className="text-xs text-sub">角度を変えると枠はリセットされます。</p>}
             </>}
             {alert}
-            <button aria-label="画像を選び直す" className="cursor-pointer py-2 text-sm text-teal-800 underline" onClick={reset}>画像を選び直す</button>
+            <button aria-label="画像を選び直す" className="link min-h-11 cursor-pointer text-sm" onClick={reset}>画像を選び直す</button>
           </fieldset>
         </div>
       )}

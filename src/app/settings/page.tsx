@@ -14,8 +14,8 @@ import type { ShareLink } from "@/ports/share";
 import { clearLocalData, ensureInitialLegend, getCalendarExporter, getRepository, isMockCalendar, isServerBackend } from "@/lib/services";
 import { TIMEZONE_CHOICES, validateSettings } from "@/lib/settings-form";
 
-const panel = "grid min-w-0 gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
-const input = "min-w-0 rounded-lg border border-slate-300 bg-white p-3";
+const panel = "sheet";
+const input = "field";
 const loading = <p role="status">読み込み中…</p>;
 const descriptions = {
   full_leave: "1日有給。勤務を取り消し、設定に応じて終日の「有給」を登録します。",
@@ -25,9 +25,11 @@ const descriptions = {
 };
 
 export default function SettingsPage() {
-  return <main className="mx-auto grid max-w-3xl gap-5 px-4 py-8 text-slate-900 tabular-nums [overflow-wrap:anywhere] [&_input]:accent-teal-700">
-    <Link href="/" className="text-sm font-bold text-teal-700">ホームに戻る</Link>
-    <h1 className="text-2xl font-bold">設定</h1>
+  return <main className="page grid max-w-3xl gap-5">
+    <div>
+      <Link href="/" className="back">ホームに戻る</Link>
+      <h1 className="page-title mt-1">設定</h1>
+    </div>
     <Suspense fallback={loading}><Contents /></Suspense>
   </main>;
 }
@@ -49,13 +51,13 @@ function Contents() {
     return () => { active = false; };
   }, []);
   if (data === undefined) return loading;
-  if (!data) return <p role="alert" className="text-red-800">設定を読み込めません。ブラウザの保存設定を確認してください。</p>;
+  if (!data) return <p role="alert" className="text-danger">設定を読み込めません。ブラウザの保存設定を確認してください。</p>;
 
   return <>
     <BasicSettings initial={data.settings} />
     <LegendEditor key={add} initial={data.legend} history={data.history} add={add} />
     <section className={panel}>
-      <h2 className="text-xl font-bold">下段の記号の扱い</h2>
+      <h2 className="sheet-head">下段の記号の扱い</h2>
       <dl className="grid gap-3">
         {Object.entries(DEFAULT_SUB_LABEL_RULES).map(([label, effect]) =>
           <div className="grid grid-cols-[3rem_1fr]" key={label}>
@@ -95,22 +97,22 @@ function ShareSettings() {
   }
 
   return <section className={panel}>
-    <h2 className="text-xl font-bold">共有リンク</h2>
+    <h2 className="sheet-head">共有リンク</h2>
     {links === undefined ? loading : links === null ? <p role="alert">共有リンクを読み込めませんでした。</p> :
       !links.length ? <p>共有リンクはありません。</p> : links.map(link => {
         const expires = new Date(link.expires_at);
         const status = link.revoked_at ? "無効" : expires.getTime() <= Date.now() ? "期限切れ" : "有効";
-        return <div key={link.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4">
+        return <div key={link.id} className="sheet-row">
           <div>
             <strong>{link.year_month}　{status}</strong>
             <p className="text-sm">作成日時 {new Date(link.created_at).toLocaleString("ja-JP")}</p>
             <p className="text-sm">期限 {expires.toLocaleString("ja-JP")}</p>
           </div>
           {status === "有効" && <button disabled={busy} onClick={() => revoke(link)}
-            className="rounded-xl border border-red-300 px-4 py-3 text-red-800 hover:bg-red-50">無効にする</button>}
+            className="btn btn-danger">無効にする</button>}
         </div>;
       })}
-    {error && <p role="alert" className="text-red-800">{error}</p>}
+    {error && <p role="alert" className="text-danger">{error}</p>}
   </section>;
 }
 
@@ -137,7 +139,7 @@ function BasicSettings({ initial }: { initial: Settings }) {
     }
   }}>
     <fieldset className={panel} disabled={busy}>
-      <h2 className="text-xl font-bold">基本設定</h2>
+      <h2 className="sheet-head">基本設定</h2>
       <label className="grid gap-1">タイムゾーン
         <select className={input} value={settings.timezone}
           onChange={e => setSettings({ ...settings, timezone: e.target.value })}>
@@ -148,9 +150,9 @@ function BasicSettings({ initial }: { initial: Settings }) {
         <input type="time" className={input} value={settings.half_day_end}
           onChange={e => setSettings({ ...settings, half_day_end: e.target.value })} />
       </label>
-      <label><input type="checkbox" checked={settings.register_full_leave}
+      <label className="check"><input type="checkbox" checked={settings.register_full_leave}
         onChange={e => setSettings({ ...settings, register_full_leave: e.target.checked })} /> ◎（1日有給）を終日の『有給』予定として登録する</label>
-      <button className="cursor-pointer rounded-xl bg-teal-700 px-4 py-3 font-bold text-white hover:bg-teal-800">保存</button>
+      <button className="btn btn-primary">保存</button>
       {message && <p role="status">{message}</p>}
     </fieldset>
   </form>;
@@ -189,12 +191,12 @@ function DeleteData() {
     }
   }
   return <fieldset className={panel} disabled={busy}>
-    <h2 className="text-xl font-bold">データの削除</h2>
+    <h2 className="sheet-head">データの削除</h2>
     <p>Googleカレンダーや共有相手のカレンダーに入った予定は消えません。</p>
-    {!server && isMockCalendar() && <label><input type="checkbox" checked={mock}
+    {!server && isMockCalendar() && <label className="check"><input type="checkbox" checked={mock}
       onChange={e => setMock(e.target.checked)} /> モックのカレンダーも消す</label>}
-    <button className="cursor-pointer rounded-xl border border-red-300 px-4 py-3 font-medium text-red-800 hover:bg-red-50"
+    <button className="btn btn-danger"
       onClick={remove}>{server ? accountLabel : "この端末のデータをすべて削除"}</button>
-    {error && <p role="alert" className="text-red-800">一部のデータを削除できませんでした。再読み込みして確認してください。</p>}
+    {error && <p role="alert" className="text-danger">一部のデータを削除できませんでした。再読み込みして確認してください。</p>}
   </fieldset>;
 }

@@ -12,17 +12,17 @@ import {
 import { filterDays, STATUS_LABELS, summarizeMonth } from "@/lib/review-view";
 import { getDraftStore, getRepository, loadReviewContext } from "@/lib/services";
 
-const button = "cursor-pointer rounded-xl border border-slate-300 px-4 py-3 font-medium hover:bg-slate-50";
-const primary = "cursor-pointer rounded-xl bg-teal-700 px-4 py-3 text-center font-bold text-white hover:bg-teal-800 disabled:cursor-default disabled:opacity-50";
-const panel = "grid min-w-0 content-start gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
-const input = "min-w-0 rounded-lg border border-slate-300 bg-white p-3";
+const button = "btn";
+const primary = "btn btn-primary";
+const panel = "sheet";
+const input = "field";
 
 export default function ReviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 text-slate-900 tabular-nums [overflow-wrap:anywhere] [&_input]:accent-teal-700">
-      <Link href="/scan" className="text-sm font-bold text-teal-700">画像を選び直す</Link>
-      <h1 className="my-4 text-2xl font-bold">シフトの確認・修正</h1>
+    <main className="page max-w-6xl">
+      <Link href="/scan" className="back">画像を選び直す</Link>
+      <h1 className="page-title mb-4 mt-1">シフトの確認・修正</h1>
       <Review key={id} id={id} />
     </main>
   );
@@ -120,48 +120,48 @@ function Review({ id }: { id: string }) {
     <a href={url} target="_blank" rel="noopener noreferrer" aria-label="読み取った画像を別タブで拡大">
       <img src={url} alt="読み取ったシフト表" className="w-full cursor-zoom-in" />
     </a>
-  ) : <p className="text-sm text-slate-600">画像を表示できません。</p>;
+  ) : <p className="text-sm text-sub">画像を表示できません。</p>;
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-2">
       <fieldset disabled={savingLegend} className="grid min-w-0 gap-4">
         {(legendError || saveState === "failed") && (
-          <div role="alert" className="sticky top-2 z-10 rounded-xl bg-red-100 p-3 text-red-900">
+          <div role="alert" className="notice notice-danger sticky top-2 z-10">
             {legendError && <p>凡例を保存できません。保存設定を確認してもう一度変更してください。</p>}
             {saveState === "failed" && <p>下書きを保存できません。
-              <button className="underline" onClick={() => save(draft)}>再試行</button>
+              <button className="link min-h-11 cursor-pointer" onClick={() => save(draft)}>再試行</button>
             </p>}
           </div>
         )}
         {draft.months.length > 1 && <nav aria-label="対象月" className="flex flex-wrap gap-2">
           {draft.months.map((m, i) => (
-            <button key={i} aria-pressed={i === active} className={i === active ? primary : button}
+            <button key={i} aria-pressed={i === active} className={`btn gap-2 ${i === active ? "border-accent bg-edited-ground" : ""}`}
               onClick={() => setActive(i)}>
-              {m.year_month} <span className="rounded-full bg-amber-100 px-2 py-1 text-xs text-amber-900">
+              {m.year_month} <span className="rounded bg-warn-ground px-2 py-1 text-xs text-warn">
                 要確認 {summarizeMonth(m).needsReview}
               </span>
             </button>
           ))}
         </nav>}
-        <details className="rounded-xl border border-slate-200 bg-white p-4 lg:hidden">
-          <summary className="cursor-pointer font-medium">読み取った画像を見る</summary>
+        <details className="sheet block py-0 open:pb-4 lg:hidden">
+          <summary className="-mx-4 cursor-pointer px-4 py-3 font-bold text-accent">読み取った画像を見る</summary>
           {image}
         </details>
         <section key={active} className="grid min-w-0 gap-4">
           <div className={panel}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="sheet-head flex flex-wrap items-center justify-between gap-x-4 py-1">
               <h2 className="text-xl font-bold">{month.year_month}</h2>
-              {isMostlyBlank(month) && <span className="text-sm text-amber-800">未記入が多い月</span>}
-              <label><input type="checkbox" checked={month.include}
+              {isMostlyBlank(month) && <span className="text-sm text-warn">未記入が多い月</span>}
+              <label className="check"><input type="checkbox" checked={month.include}
                 onChange={e => save(setInclude(draft, active, e.target.checked, new Date()))} /> この月を登録する</label>
             </div>
-            {unknownLabels.length > 0 && <div className="grid gap-2 rounded-xl bg-amber-50 p-3">
+            {unknownLabels.length > 0 && <div className="notice notice-warn">
               <p>凡例に無い記号があります: {unknownLabels.join(", ")}</p>
               {unknownLabels.map(label => <Link key={label} href={"/settings?add=" + encodeURIComponent(label)}
-                className="font-bold text-teal-700 underline">{label} を凡例に追加</Link>)}
+                className="link">{label} を凡例に追加</Link>)}
             </div>}
             {!month.year_month_confirmed && (
-              <form className="grid gap-3 rounded-xl border-2 border-amber-500 bg-amber-50 p-4" onSubmit={e => {
+              <form className="notice notice-warn gap-3" onSubmit={e => {
                 e.preventDefault();
                 const value = String(new FormData(e.currentTarget).get("month"));
                 if (month.reviewed_dates.length && !window.confirm("年月を確定すると、この月の修正と確認がリセットされます。続けますか？")) return;
@@ -177,19 +177,19 @@ function Review({ id }: { id: string }) {
             {!dismissed.includes(active) && <LegendChanges changes={diffLegend(ctx.legend, month.ocr.legend_found)}
               onApply={(selected: LegendChange[]) => updateLegend(applyLegendChanges(ctx.legend, selected))}
               onDismiss={() => setDismissed([...dismissed, active])} />}
-            {month.monthFlags.length > 0 && <div className="grid gap-2 rounded-xl bg-amber-50 p-3">
+            {month.monthFlags.length > 0 && <div className="notice notice-warn">
               {month.monthFlags.map((flag, i) => <p key={i}
-                className={flag.severity === "error" ? "text-red-800" : "text-amber-800"}>{flag.message}</p>)}
-              <label><input type="checkbox" checked={month.reviewed_dates.includes("month")}
+                className={flag.severity === "error" ? "text-danger" : "text-warn"}>{flag.message}</p>)}
+              <label className="check"><input type="checkbox" checked={month.reviewed_dates.includes("month")}
                 onChange={e => review("month", e.target.checked)} /> 確認した</label>
             </div>}
-            <dl className="grid grid-cols-5 border-y border-slate-200 py-3 text-center">
+            <dl className="grid grid-cols-5 divide-x divide-line border border-line py-2 text-center">
               {(Object.keys(STATUS_LABELS) as (keyof typeof STATUS_LABELS)[]).map(status =>
-                <div key={status}><dt className="text-sm text-slate-600">{STATUS_LABELS[status]}</dt>
-                  <dd className="text-lg font-bold">{counts[status]}</dd></div>)}
+                <div key={status}><dt className="text-sm text-sub">{STATUS_LABELS[status]}</dt>
+                  <dd className="text-xl font-bold leading-tight">{counts[status]}</dd></div>)}
             </dl>
-            <div className="flex flex-wrap justify-between gap-2 text-sm">
-              <label><input type="checkbox" checked={only} onChange={e => setOnly(e.target.checked)} /> 要確認だけ表示</label>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 text-sm">
+              <label className="check"><input type="checkbox" checked={only} onChange={e => setOnly(e.target.checked)} /> 要確認だけ表示</label>
               <span>要確認 {counts.needsReview}件中 {counts.reviewed}件確認済み</span>
             </div>
           </div>
@@ -197,10 +197,10 @@ function Review({ id }: { id: string }) {
             {Object.keys(ctx.legend).map(label => <option key={label} value={label} />)}
           </datalist>
           {rows.length === 0 && <p>要確認の日はありません。</p>}
-          {rows.map(({ day, index }) => (
+          {rows.length > 0 && <div className="-mx-4 divide-y divide-line border-y border-line bg-paper sm:mx-0 sm:border-x">{rows.map(({ day, index }) => (
             <DayRow key={day.date + ":" + index} day={day} index={index} legend={ctx.legend}
               reviewed={month.reviewed_dates.includes(day.date)} onEdit={edit} onReview={v => review(day.date, v)} />
-          ))}
+          ))}</div>}
           <form className="flex flex-wrap gap-2" onSubmit={e => {
             e.preventDefault();
             edit({ type: "addDay", date: String(new FormData(e.currentTarget).get("date")) });
@@ -210,13 +210,13 @@ function Review({ id }: { id: string }) {
             <button className={button}>日を追加</button>
           </form>
           <div className={panel}>
-            {!confirmation.ok && <ul className="list-disc pl-5 text-sm text-amber-900">
+            {!confirmation.ok && <ul className="list-disc pl-5 text-sm text-warn">
               {confirmation.reasons.map(reason => <li key={reason}>{reason}</li>)}
             </ul>}
-            {month.month_confirmed ? <p className="font-bold text-teal-800">確定済み</p> :
+            {month.month_confirmed ? <p className="font-bold text-accent">確定済み</p> :
               <button className={primary} disabled={!confirmation.ok}
                 onClick={() => save(confirmMonth(draft, active, new Date()))}>この月の内容で正しい</button>}
-            <p role="status" className="text-sm text-slate-600">
+            <p role="status" className="text-sm text-sub">
               {savingLegend || saveState === "saving" ? "保存中…" : saveState === "saved" ? "下書き保存済み" : "未保存"}
             </p>
             {ready && !savingLegend && saveState === "saved" &&
@@ -224,8 +224,8 @@ function Review({ id }: { id: string }) {
           </div>
         </section>
       </fieldset>
-      <aside className={panel + " sticky top-6 hidden lg:grid"}>
-        <h2 className="font-bold">読み取った画像</h2>
+      <aside className={panel + " sticky top-4 hidden lg:grid"}>
+        <h2 className="sheet-head">読み取った画像</h2>
         {image}
       </aside>
     </div>

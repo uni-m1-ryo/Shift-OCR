@@ -1,1 +1,83 @@
 @import "tailwindcss";
+
+/* 画面のデザイン「勤務表」。決めごとは docs/DESIGN.md。色はここだけで決める。 */
+@theme {
+  --font-sans: var(--font-biz), "BIZ UDPGothic", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+  --color-paper: #ffffff;
+  --color-ground: #eef2f5;
+  --color-head: #e1e9ef;
+  --color-line: #c9d3db;
+  --color-line-strong: #8496a3;
+  --color-ink: #1d2b36;
+  --color-sub: #4f606d;
+  --color-accent: #1f5673;
+  --color-accent-strong: #17435a;
+  --color-warn: #6f4a00;
+  --color-warn-line: #d99a1c;
+  --color-warn-ground: #fff0c2;
+  --color-danger: #a12a22;
+  --color-danger-ground: #fbe9e7;
+  --color-edited-ground: #e3eef5;
+  --color-saturday: #1d5fa8;
+}
+
+@layer base {
+  body { background: var(--color-ground); color: var(--color-ink); line-height: 1.65; }
+  h1, h2, h3 { line-height: 1.4; }
+  :focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
+  input[type="checkbox"] { width: 1.25rem; height: 1.25rem; flex: none; accent-color: var(--color-accent); }
+  progress { appearance: none; height: .5rem; border: 0; background: var(--color-line); }
+  progress::-webkit-progress-bar { background: var(--color-line); }
+  progress::-webkit-progress-value { background: var(--color-accent); }
+  progress::-moz-progress-bar { background: var(--color-accent); }
+}
+
+@layer components {
+  .page { margin-inline: auto; padding: 1.25rem 1rem 4rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .page-title { font-size: 1.375rem; font-weight: 700; }
+
+  .sheet {
+    --pad: 1rem;
+    display: grid; align-content: start; gap: 1rem; min-width: 0; padding: var(--pad);
+    border: 1px solid var(--color-line); border-radius: 6px; background: var(--color-paper);
+  }
+  .sheet-head {
+    margin: calc(var(--pad) * -1) calc(var(--pad) * -1) 0; padding: .625rem var(--pad);
+    border-bottom: 1px solid var(--color-line); border-radius: 5px 5px 0 0;
+    background: var(--color-head); font-size: 1rem; font-weight: 700;
+  }
+  .sheet-row {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem;
+    margin-inline: calc(var(--pad) * -1); padding: 1rem var(--pad) 0; border-top: 1px solid var(--color-line);
+  }
+  .sheet-head + .sheet-row { border-top: 0; padding-top: 0; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: .5rem 1rem;
+    border: 1px solid var(--color-line-strong); border-radius: 8px; background: var(--color-paper);
+    color: var(--color-accent-strong); font-weight: 700; line-height: 1.4; text-align: center; cursor: pointer;
+  }
+  .btn:hover { background: var(--color-ground); }
+  .btn-primary { border-color: var(--color-accent); background: var(--color-accent); color: #fff; }
+  .btn-primary:hover { border-color: var(--color-accent-strong); background: var(--color-accent-strong); }
+  .btn-danger { color: var(--color-danger); }
+  .btn-danger:hover { background: var(--color-danger-ground); }
+  .btn:disabled, fieldset:disabled .btn {
+    border-color: var(--color-line); background: var(--color-head); color: var(--color-sub); cursor: default;
+  }
+  .btn:has(:focus-visible) { outline: 3px solid var(--color-accent); outline-offset: 2px; }
+
+  .field {
+    min-width: 0; min-height: 2.75rem; padding: .5rem .75rem; font-size: 1rem;
+    border: 1px solid var(--color-line-strong); border-radius: 6px; background: var(--color-paper);
+  }
+  .check { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; cursor: pointer; }
+  .link { color: var(--color-accent); font-weight: 700; text-decoration: underline; text-underline-offset: .2em; }
+  .back { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--color-accent); font-size: .875rem; font-weight: 700; }
+  .back:hover { text-decoration: underline; }
+
+  .notice { display: grid; gap: .5rem; padding: .75rem; border-left: 4px solid; }
+  .notice-warn { border-color: var(--color-warn-line); background: var(--color-warn-ground); }
+  .notice-danger { border-color: var(--color-danger); background: var(--color-danger-ground); color: var(--color-danger); }
+  .notice-info { border-color: var(--color-accent); background: var(--color-edited-ground); }
+}

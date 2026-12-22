@@ -52,23 +52,23 @@ export default function MockCalendarPage() {
   }
 
   return (
-    <main className="mx-auto grid max-w-3xl gap-5 px-4 py-8 text-slate-900 tabular-nums [overflow-wrap:anywhere]">
-      <h1 className="text-2xl font-bold">モックのカレンダー</h1>
+    <main className="page grid max-w-3xl gap-5">
+      <h1 className="page-title">モックのカレンダー</h1>
       <div className="flex items-center justify-between gap-3">
         <p role="status">{message || "全" + events.length + "件"}</p>
         <button disabled={!events.length} onClick={clear}
-          className="cursor-pointer rounded-xl border border-slate-300 px-4 py-3 font-medium text-red-800 hover:bg-slate-50 disabled:opacity-50">
+          className="btn btn-danger">
           全部消す
         </button>
       </div>
       {[...groups].map(([month, list]) => (
-        <section key={month} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="mb-3 text-xl font-bold">{month}（{list.length}件）</h2>
-          <ul className="divide-y divide-slate-200">
-            {list.map(event => <li key={event.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+        <section key={month} className="sheet gap-0 pb-0">
+          <h2 className="sheet-head">{month}（{list.length}件）</h2>
+          <ul className="-mx-4 divide-y divide-line">
+            {list.map(event => <li key={event.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
               <time>{(event.startDate ?? event.startDateTime!).slice(0, 10)}</time>
               <span>{period(event)}</span>
-              <strong className="text-teal-800">{event.summary}</strong>
+              <strong className="text-accent">{event.summary}</strong>
             </li>)}
           </ul>
         </section>

@@ -35,11 +35,11 @@ function SessionCheck({ pathname, children }: { pathname: string; children: Reac
 
   if (status === "ready") return children;
   if (status === "checking") return <p role="status" className="p-4">確認中…</p>;
-  return <main className="mx-auto grid max-w-md gap-4 px-4 py-12">
-    <p role="alert" className="rounded-xl bg-red-50 p-4 text-red-800">
+  return <main className="page grid max-w-md gap-4">
+    <p role="alert" className="notice notice-danger">
       アカウントまたは端末のデータを確認できませんでした。再読み込みしてください。
     </p>
     <button type="button" onClick={() => window.location.reload()}
-      className="rounded-xl bg-teal-700 px-4 py-3 font-bold text-white">再読み込み</button>
+      className="btn btn-primary">再読み込み</button>
   </main>;
 }

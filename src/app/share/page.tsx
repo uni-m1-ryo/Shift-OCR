@@ -42,28 +42,28 @@ export default function SharePage() {
     };
   }, []);
 
-  return <main className="mx-auto grid max-w-2xl gap-5 px-4 py-8 text-slate-900 tabular-nums">
+  return <main className="page grid max-w-2xl gap-5">
     {result === undefined ? <p role="status">読み込み中…</p> :
       typeof result === "string" ? <p role="alert">{result}</p> : <>
-        <h1 className="text-2xl font-bold">シフトの共有</h1>
+        <h1 className="page-title mt-2">シフトの共有</h1>
         <h2 className="text-xl font-bold">{result.year_month}</h2>
-        <button className="rounded-xl bg-teal-700 px-4 py-3 font-bold text-white hover:bg-teal-800"
+        <button className="btn btn-primary"
           onClick={() => setNotes(download(result))}>ICSをダウンロード</button>
         {notes.length > 0 && <div role="status">{notes.map(note => <p key={note}>{note}</p>)}</div>}
         <p>取り込んだ予定は、共有が無効になっても消えません。シフトが変わったら、もう一度取り込んでください。</p>
         {!result.events.length && <p>予定はありません。</p>}
-        <ul className="divide-y divide-slate-200">
+        <ul className="divide-y divide-line rounded-md border border-line bg-paper empty:hidden">
           {result.events.map(event => {
             const start = event.startDateTime!;
             const end = event.endDateTime!;
             const date = start.slice(0, 10);
             const weekday = "日月火水木金土"[new Date(date).getUTCDay()];
-            return <li key={event.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
+            return <li key={event.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3">
               <div>
                 <strong>{date}（{weekday}）</strong>
                 <p>{start.slice(11, 16)}〜{date !== end.slice(0, 10) && "翌日"}{end.slice(11, 16)}　{event.summary}</p>
               </div>
-              <a className="font-bold text-teal-700 underline" href={googleAddUrl(event)}
+              <a className="link inline-flex min-h-11 items-center" href={googleAddUrl(event)}
                 target="_blank" rel="noopener noreferrer">Googleカレンダーに追加</a>
             </li>;
           })}

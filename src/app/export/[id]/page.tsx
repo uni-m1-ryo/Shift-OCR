@@ -13,18 +13,18 @@ import { connect, disconnect, preloadGoogle } from "@/lib/google-token";
 import { exportableDays } from "@/lib/review";
 import { getCalendarExporter, getDraftStore, getRepository, isMockCalendar } from "@/lib/services";
 
-const button = "cursor-pointer rounded-xl border border-slate-300 px-4 py-3 font-medium hover:bg-slate-50";
-const primary = "cursor-pointer rounded-xl bg-teal-700 px-4 py-3 text-center font-bold text-white hover:bg-teal-800 disabled:cursor-default disabled:opacity-50";
-const panel = "grid min-w-0 content-start gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
+const button = "btn";
+const primary = "btn btn-primary";
+const panel = "sheet";
 const labels = { pending: "待機", succeeded: "成功", failed: "失敗", unknown: "不明" };
-const colors = { pending: "text-slate-500", succeeded: "text-teal-700", failed: "text-red-800", unknown: "text-amber-800" };
+const colors = { pending: "text-sub", succeeded: "text-accent", failed: "text-danger", unknown: "text-warn" };
 
 export default function ExportPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 text-slate-900 tabular-nums [overflow-wrap:anywhere] [&_input]:accent-teal-700">
-      <Link href={"/review/" + encodeURIComponent(id)} className="text-sm font-bold text-teal-700">確認・修正に戻る</Link>
-      <h1 className="my-4 text-2xl font-bold">シフトの登録</h1>
+    <main className="page max-w-6xl">
+      <Link href={"/review/" + encodeURIComponent(id)} className="back">確認・修正に戻る</Link>
+      <h1 className="page-title mb-4 mt-1">シフトの登録</h1>
       <Registration key={id} id={id} />
     </main>
   );
@@ -160,7 +160,7 @@ function Registration({ id }: { id: string }) {
     <div className="grid items-start gap-6 lg:grid-cols-2">
       <div className="grid min-w-0 gap-4">
         <section className={panel}>
-          <h2 className="text-xl font-bold">登録内容（{progress.total}件）</h2>
+          <h2 className="sheet-head">登録内容（{progress.total}件）</h2>
           <p>{days[0]!.date} 〜 {days.at(-1)!.date}</p>
           {months.map(month => {
             const list = events.filter(e => (e.startDate ?? e.startDateTime!).startsWith(month));
@@ -171,34 +171,34 @@ function Registration({ id }: { id: string }) {
           })}
         </section>
         <section className={panel}>
-          <h2 className="text-xl font-bold">登録先の確認</h2>
-          {isMockCalendar() && <p className="rounded-xl bg-amber-50 p-3 text-amber-900">モック（実際のGoogleには送られません）</p>}
+          <h2 className="sheet-head">登録先の確認</h2>
+          {isMockCalendar() && <p className="notice notice-warn">モック（実際のGoogleには送られません）</p>}
           {email && <strong>{email}</strong>}
           {!progress.total ? <p>登録対象の予定がありません。</p> : done ? <>
-            <p role="status" className="font-bold text-teal-800">すべての予定を登録しました。</p>
+            <p role="status" className="notice notice-info font-bold">すべての予定を登録しました。</p>
             {saved && <button className={button} onClick={remove}>下書きを削除する</button>}
           </> : <>
             {!isMockCalendar() && !email && !busy &&
               <GoogleConnect timeZone={settings.timezone} onConnected={setEmail} />}
-            <label><input type="checkbox" checked={checked} disabled={busy || !email}
+            <label className="check"><input type="checkbox" checked={checked} disabled={busy || !email}
               onChange={e => setChecked(e.target.checked)} /> このアカウントに登録する</label>
             <button className={primary} disabled={!checked || !email || busy} onClick={register}>
               {busy ? "登録中…" : resume ? "前回の続きから再開" :
                 progress.failed || progress.unknown ? "失敗した分を再試行" : "Googleカレンダーに追加"}
             </button>
           </>}
-          {error && <p role="alert" className="text-red-800">{error}</p>}
-          {isMockCalendar() && <Link href="/mock-calendar" prefetch={false} className="font-bold text-teal-700">モックのカレンダーを見る</Link>}
+          {error && <p role="alert" className="text-danger">{error}</p>}
+          {isMockCalendar() && <Link href="/mock-calendar" prefetch={false} className="link">モックのカレンダーを見る</Link>}
         </section>
         {progress.total > 0 && <Download events={events} month={months[0]!} />}
       </div>
       {progress.total > 0 && <section className={panel}>
-        <h2 className="text-xl font-bold">登録状況</h2>
-        <progress aria-label="処理済みの予定" className="w-full accent-teal-700"
+        <h2 className="sheet-head">登録状況</h2>
+        <progress aria-label="処理済みの予定" className="w-full"
           value={progress.total - progress.pending} max={progress.total} />
         <p role="status">成功 {progress.succeeded}件　失敗 {progress.failed}件　不明 {progress.unknown}件　待機 {progress.pending}件</p>
-        <ul className="divide-y divide-slate-200">
-          {progress.items.map(item => <li key={item.id} className="grid grid-cols-[auto_1fr_auto] gap-3 py-3">
+        <ul className="-mx-4 -mb-4 divide-y divide-line border-t border-line">
+          {progress.items.map(item => <li key={item.id} className="grid grid-cols-[auto_1fr_auto] gap-3 px-4 py-2.5">
             <time>{item.date}</time><span>{item.summary}</span>
             <strong className={colors[item.status]}>{labels[item.status]}</strong>
             {item.error && <p className={"col-span-3 text-sm " + colors[item.status]}>{item.error}</p>}
@@ -233,7 +233,7 @@ function GoogleConnect({ timeZone, onConnected }: { timeZone: string; onConnecte
     <button className={primary} disabled={isPending || connecting} onClick={handleConnect}>
       {connecting ? "接続中…" : "Googleカレンダーに接続"}
     </button>
-    {failed && <p role="alert" className="text-red-800">接続できませんでした。もう一度接続してください。</p>}
+    {failed && <p role="alert" className="text-danger">接続できませんでした。もう一度接続してください。</p>}
   </>;
 }
 
@@ -259,6 +259,6 @@ function Download({ events, month }: { events: ReturnType<typeof buildEvents>; m
   }
   return <section className={panel}>
     <button className={button} onClick={download}>ICSをダウンロード（iPhone・TimeTree用）</button>
-    {notes.map(note => <p role="alert" key={note} className="text-amber-900">{note}</p>)}
+    {notes.map(note => <p role="alert" key={note} className="text-warn">{note}</p>)}
   </section>;
 }

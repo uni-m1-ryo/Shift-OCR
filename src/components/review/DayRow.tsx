@@ -5,13 +5,13 @@ import type { Edit } from "@/lib/review";
 import { dayTone, formatDay, STATUS_LABELS } from "@/lib/review-view";
 
 const tones = {
-  error: "border-l-red-600 bg-red-50",
-  warn: "border-l-amber-500 bg-amber-50",
-  edited: "border-l-blue-600 bg-blue-50",
-  ok: "border-l-transparent bg-white",
+  error: "border-l-danger bg-danger-ground",
+  warn: "border-l-warn-line bg-warn-ground",
+  edited: "border-l-accent bg-edited-ground",
+  ok: "border-l-transparent bg-paper",
 };
-const input = "block w-full min-w-0 rounded-lg border border-slate-300 bg-white p-2 text-base";
-const badge = "truncate rounded bg-slate-200 px-1 py-0.5 text-xs text-slate-800";
+const input = "field block w-full";
+const badge = "truncate rounded-sm bg-head px-1.5 py-0.5 text-xs";
 type Props = {
   day: ResolvedDay;
   index: number;
@@ -24,7 +24,7 @@ type Props = {
 export default function DayRow({ day, index, reviewed, legend, onEdit, onReview }: Props) {
   const date = formatDay(day.date);
   const weekday = new Date(day.date + "T00:00:00Z").getUTCDay();
-  const dateColor = weekday === 6 ? "text-blue-700" : weekday === 0 ? "text-red-700" : "";
+  const dateColor = weekday === 6 ? "text-saturday" : weekday === 0 ? "text-danger" : "";
   const [expanded, setExpanded] = useState(() => day.flags.some(flag => flag.severity === "error"));
   const knownWork = day.label !== null && Object.hasOwn(legend, day.label) && legend[day.label]?.kind === "work";
 
@@ -40,12 +40,13 @@ export default function DayRow({ day, index, reviewed, legend, onEdit, onReview 
   }
 
   return (
-    <article aria-label={date} className={`grid min-w-0 grid-cols-1 gap-2 rounded-xl border border-slate-200 border-l-4 p-1.5 text-sm sm:p-3 ${tones[dayTone(day, reviewed)]}`}>
-      <header className="flex items-center gap-1 whitespace-nowrap sm:gap-2">
-        <h3 className={`shrink-0 text-xs font-bold sm:text-base ${dateColor}`}>{date}</h3>
-        <label className="min-w-12 max-w-20 flex-1">
+    <article aria-label={date} className={`grid min-w-0 grid-cols-1 border-l-4 text-sm ${tones[dayTone(day, reviewed)]}`}>
+      <header className="flex min-h-12 items-stretch whitespace-nowrap">
+        <h3 className={`flex w-21 shrink-0 items-center border-r border-line pl-2 font-bold sm:w-24 sm:pl-3 ${dateColor}`}>{date}</h3>
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 pl-2 sm:pl-3">
+        <label className="min-w-14 max-w-20 flex-1">
           <span className="sr-only">記号</span>
-          <input key={day.label} className="w-full min-w-0 rounded-lg border border-slate-300 bg-white px-1 py-1 text-base" list="legend-labels" defaultValue={day.label ?? ""}
+          <input key={day.label} className="field min-h-10 w-full px-2 py-1 font-bold" list="legend-labels" defaultValue={day.label ?? ""}
             onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur(); }}
             onBlur={e => {
               const label = e.target.value || null;
@@ -55,18 +56,19 @@ export default function DayRow({ day, index, reviewed, legend, onEdit, onReview 
         {day.sub_label && <span className={badge}>{day.sub_label}</span>}
         {day.title_suffix && <span className={badge}>{day.title_suffix}</span>}
         {day.status !== "work" && <span className={`shrink-0 ${badge}`}>{STATUS_LABELS[day.status]}</span>}
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          {needsReview(day) && <label className="flex cursor-pointer p-1" title="確認した">
-            <input type="checkbox" aria-label="確認した" className="size-4" checked={reviewed}
+        </div>
+        <div className="flex shrink-0 items-center">
+          {needsReview(day) && <label className="grid size-11 cursor-pointer place-items-center" title="確認した">
+            <input type="checkbox" aria-label="確認した" checked={reviewed}
               onChange={e => onReview(e.target.checked)} />
           </label>}
-          <button type="button" className="cursor-pointer rounded border border-slate-300 bg-white px-1 py-1.5 text-xs sm:text-sm"
+          <button type="button" className="min-h-11 cursor-pointer px-3 text-sm font-bold text-accent hover:underline"
             aria-expanded={expanded} onClick={() => setExpanded(open => !open)}>詳細</button>
         </div>
       </header>
-      {day.flags.length > 0 && <ul>{day.flags.map((flag, i) =>
-        <li key={i} className={flag.severity === "error" ? "text-red-800" : "text-amber-800"}>{flag.message}</li>)}</ul>}
-      {expanded && <div className="grid gap-3 p-1">
+      {day.flags.length > 0 && <ul className="pb-2 pl-3 pr-3 sm:pl-27">{day.flags.map((flag, i) =>
+        <li key={i} className={flag.severity === "error" ? "text-danger" : "text-warn"}>{flag.message}</li>)}</ul>}
+      {expanded && <div className="grid gap-3 border-t border-line bg-paper p-3 sm:pl-27">
         <label>状態
           <select className={input} value={day.status} onChange={e => {
             const status = e.target.value;
@@ -92,13 +94,13 @@ export default function DayRow({ day, index, reviewed, legend, onEdit, onReview 
               <label>終了<input className={input} type="time" name="end" value={day.end ?? ""}
                 onChange={e => changeTime(e.target)} /></label>
             </div>
-            <label><input type="checkbox" name="overnight" checked={day.ends_next_day}
+            <label className="check"><input type="checkbox" name="overnight" checked={day.ends_next_day}
               onChange={e => changeTime(e.target)} /> 翌日終了</label>
           </form>
         )}
         <div className="flex items-center">
-          {day.user_edited && <span className="rounded bg-blue-100 px-2 py-1 text-xs text-blue-900">手動で変更</span>}
-          <button className="ml-auto cursor-pointer p-2 text-red-800 underline" onClick={() => {
+          {day.user_edited && <span className="rounded-sm bg-edited-ground px-2 py-1 text-xs text-accent-strong">手動で変更</span>}
+          <button className="ml-auto min-h-11 cursor-pointer px-2 text-danger underline" onClick={() => {
             if (window.confirm(date + "の行を削除しますか？")) onEdit({ type: "removeDay", index });
           }}>削除</button>
         </div>

@@ -6,8 +6,8 @@ import type { ReactNode } from "react";
 export const metadata = { title: "プライバシーについて | シフトOCR" };
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <section className="grid gap-2">
-    <h2 className="text-lg font-bold">{title}</h2>
+  return <section className="sheet">
+    <h2 className="sheet-head">{title}</h2>
     {children}
   </section>;
 }
@@ -23,8 +23,8 @@ const rows: [string, string, string, string][] = [
 ];
 
 export default function PrivacyPage() {
-  return <main className="mx-auto grid max-w-2xl gap-6 px-4 py-10 text-slate-900">
-    <h1 className="text-2xl font-bold">プライバシーについて</h1>
+  return <main className="page grid max-w-3xl gap-5">
+    <h1 className="page-title mt-2">プライバシーについて</h1>
     <p>シフトOCRは、シフト表の写真から自分の勤務を読み取り、カレンダーに登録するためのアプリです。登録した人だけが使えます。何をどこに保存し、どこへ送るかを説明します。</p>
 
     <Section title="写真の扱い">
@@ -36,13 +36,13 @@ export default function PrivacyPage() {
       <div className="overflow-x-auto">
         <table className="w-full min-w-[36rem] border-collapse text-sm">
           <thead>
-            <tr className="border-b border-slate-300 text-left">
+            <tr className="border-b border-line-strong text-left">
               <th className="p-2">場所</th><th className="p-2">中身</th><th className="p-2">保存期間</th><th className="p-2">消し方</th>
             </tr>
           </thead>
           <tbody>
-            {rows.map(([place, what, keep, remove]) => <tr key={place} className="border-b border-slate-200 align-top">
-              <td className="p-2 font-medium">{place}</td><td className="p-2">{what}</td><td className="p-2">{keep}</td><td className="p-2">{remove}</td>
+            {rows.map(([place, what, keep, remove]) => <tr key={place} className="border-b border-line align-top">
+              <td className="p-2 font-bold">{place}</td><td className="p-2">{what}</td><td className="p-2">{keep}</td><td className="p-2">{remove}</td>
             </tr>)}
           </tbody>
         </table>
@@ -65,6 +65,6 @@ export default function PrivacyPage() {
       <p>写真、読み取り結果の全文、Googleの許可（トークン）、名前をログに書き出しません。広告や分析のための追跡はしていません。</p>
     </Section>
 
-    <p><Link href="/" className="text-teal-800 underline">ホームに戻る</Link></p>
+    <p><Link href="/" className="back">ホームに戻る</Link></p>
   </main>;
 }
