@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
 import CropEditor, { CanvasView } from "@/components/CropEditor";
@@ -189,6 +190,7 @@ export default function ScanPage() {
   const image = scan?.image;
   return (
     <main className="mx-auto max-w-6xl px-5 py-8 text-slate-900">
+      {!busy && <Link href="/" className="mb-4 inline-block text-sm font-bold text-teal-700">ホームに戻る</Link>}
       <p className="mb-2 text-sm font-bold text-teal-700">シフト表の読み取り　{preview ? "3" : scan ? "2" : "1"} / 3</p>
       <h1 className="mb-6 text-2xl font-bold">{preview ? "送る画像を確認" : scan ? "範囲を選ぶ" : "画像を選ぶ"}</h1>
       {!scan || !image ? (
