@@ -88,6 +88,9 @@ OcrResponse（Gemini。生の読み）
 | T10c | Codex | 保存・設定・登録記録のAPIと、ブラウザ側の `ServerRepository`。`services.ts` の切り替え。アカウント削除（タイムゾーンの既定 Asia/Tokyo は対応済み） | `src/app/api/{schedules,settings,exports}/**`, `src/adapters/repo/server-client.ts` |
 | T10d | Codex | Googleカレンダーの本物（GISのトークン、専用カレンダーの作成、upsert、エラーの分類） | `src/adapters/calendar/google.ts` |
 | T10e | Claude | 公開: Vercel（`sin1`）、環境変数、OAuthのURI、プライバシー説明ページ、本番での通し確認（2026-12-22 済み） | `vercel.json`, `src/app/privacy/**` |
+| M2a | Codex | 共有の土台: 表の追加（003）、`ShareStore`（Neon と memory）、トークン、共有用の予定と Google の予定追加 URL | `db/migrations/003_share.sql`, `src/ports/share.ts`, `src/adapters/share/{neon,memory}.ts`, `src/lib/server/share-token.ts`, `src/domain/share.ts`, `src/config.ts`, tests |
+| M2b | Codex | 共有の API: 発行・一覧・無効化（ログイン必須）と、受け手用の照合（ログイン不要、回数制限）、応答ヘッダー | `src/app/api/shares/**`, `src/app/api/share/route.ts`, `next.config.mjs`, tests |
+| M2c | Codex | 共有の画面: 受け手のページ `/share`、ホームでの発行、設定での一覧と無効化 | `src/app/share/page.tsx`, `src/app/page.tsx`, `src/app/settings/page.tsx`, `src/lib/account.ts`, `src/app/site-header.tsx`, `src/lib/share-client.ts` |
 
 ## 検証の約束
 - 委譲した結果は `git diff` を読み、意図しない変更（特に `.env*`、依存追加、無関係なファイル）がないか確認してから採用する。
@@ -392,3 +395,66 @@ Codex の adversarial review（`--base 899cced`）の3点。どれもコード�
    - 影響: 修正前の本物の通しテストで、1人目の行（名前とシフト）を含む画像を Gemini に計5回送った（有料枠）。
 2. **年月が1か月ずれる**。切り出しに表題が無いと、Geminiは画面の手がかり（既定=翌月）に従い 2027-01 と返した。さらに曜日の項目が任意だったため曜日を返さず、ずれを検出できなかった。
    - 修正: Geminiの出力で曜日を必須にし、見出しから読むよう指示。`src/domain/yearMonth.ts` で、読めた曜日がすべて合う月を近い順に探し、根拠（表題）が無いときはその月に付け替えて下書きを作る（年月の確認はユーザーに求めたまま）。
+
+## M2：共有リンク（2026-12-22 決定）
+
+要件 F8。F9 の「表記名」「本人用のタイトル書式」は作らない（タイトルは「記号＋勤務」で決定済みで、共有にも名前を出さないため。2026-12-22 決定）。
+
+### 決めたこと
+- **範囲**: 勤務の予定だけ（有給・休みは共有しない）。
+- **タイトル**: `勤務 <記号>`（例「勤務 D」）。記号が無ければ `勤務`。`title_suffix`（祝給など）は付けない。名前・職場名は入れない。
+- **単位**: 確定した勤務表（1か月）ごとに1本。期限は発行から7日（固定）。いつでも無効にできる。同じ月に何本でも作れる。
+- **中身は常に最新**: 受け手のページは開くたびに、その時点の勤務表から作る。持ち主が勤務表を直せば、次に開いたときに反映される（受け手が取り込み済みの予定は変わらない。画面に書く）。
+- **ローカルの保存先（`NEXT_PUBLIC_DATA_BACKEND=local`）では使えない**: 受け手がサーバーから読むため。画面に共有のボタンを出さない。サーバー側は memory の実装を持つ（単体・API のテスト用）。
+
+### トークン（`src/lib/server/share-token.ts`）
+- `createShareToken()`: `crypto.randomBytes(32)` を base64url（43文字、256ビット）。
+- `hashShareToken(token)`: SHA-256 の16進（64文字）。DB にはこれだけを保存する。
+- `isShareToken(value)`: `/^[A-Za-z0-9_-]{43}$/`。
+- トークンは発行の応答で1回だけ返す。あとから見せる手段は無い（失くしたら作り直す）。
+
+### 共有用の予定（`src/domain/share.ts`、純粋関数）
+- `buildShareEvents(days, timeZone): CalendarEventInput[]`: `buildEvents(days, { timezone: timeZone, register_full_leave: false, half_day_end: "13:00" })` の時刻付き（勤務）だけを取り、`summary` を上の書式に置き換える。予定 ID は本人用と同じ（`shiftEventId`）。
+- `googleAddUrl(event): string`: `https://calendar.google.com/calendar/render?action=TEMPLATE&text=<summary>&dates=<開始>/<終了>&ctz=<timeZone>`。日時は `YYYYMMDDTHHMMSS`（現地時刻、`Z` なし）。`URLSearchParams` で組み立てる。
+
+### 保存（`src/ports/share.ts` の `ShareStore`、`src/adapters/share/{neon,memory}.ts`）
+```ts
+interface ShareLink { id: string; schedule_id: string; year_month: string; created_at: string; expires_at: string; revoked_at: string | null }
+interface ShareStore {
+  create(userId: string, scheduleId: string, tokenHash: string, expiresAt: Date): Promise<ShareLink | null>; // 勤務表が無い・未確定なら null
+  list(userId: string): Promise<ShareLink[]>;                       // 新しい順。期限切れ・無効も含める
+  revoke(userId: string, id: string): Promise<boolean>;             // 本人の行だけ。無ければ false
+  resolve(tokenHash: string, now: Date): Promise<{ year_month: string; days: ResolvedDay[]; timezone: string } | null>;
+  hit(key: string, windowStart: Date): Promise<number>;             // 回数制限。加算後の回数
+}
+```
+- Neon: `share_links`（作成済み）を使う。`resolve` は `share_links` と `schedules`（`status = 'confirmed'`）と `profiles`（timezone、無ければ既定）を結合し、`revoked_at is null and expires_at > now` のものだけ。すべての本人用の SQL に `user_id = $1`。
+- `config.ts` に `getShareStore()`（`DATA_BACKEND=neon` なら Neon、それ以外は memory。memory は `MemoryRepository` の勤務表を見る）。
+- 表の追加（`db/migrations/003_share.sql`）: `share_rate_limits (key text, window_start timestamptz, count int not null, primary key (key, window_start))`。`share_links.expires_at` を `not null` にする（今は行が無いので安全）。
+
+### API
+- `POST /api/shares`（ログイン必須、`withUser`）: 本文 `{ scheduleId }`。確定済みの本人の勤務表なら 201 `{ id, token, expires_at }`。それ以外は 404。
+- `GET /api/shares`（ログイン必須）: 一覧（トークンは含まない）。
+- `DELETE /api/shares/[id]`（ログイン必須、Origin の確認あり）: 無効にする。204、無ければ 404。
+- `POST /api/share`（ログイン不要。受け手用）:
+  - Origin が自分のサイトでなければ 403（`isSameOrigin`）。
+  - 回数制限: 送信元の IP（`x-forwarded-for` の先頭、無ければ `unknown`）を `AUTH_SECRET` と合わせて SHA-256 にしたものを鍵にし、10分ごとの窓で30回まで。超えたら 429。IP そのものは保存しない。1日より古い窓は、ついでに消す。
+  - 本文 `{ token }`。形が違う・見つからない・期限切れ・無効・未確定は、すべて同じ 404 `{ error: "invalid" }`（理由を区別させない）。
+  - 成功は 200 `{ year_month, events }`（`buildShareEvents` の結果。日付・時刻・タイトルだけ）。
+  - トークン・IP・中身をログに出さない。
+- 応答ヘッダー（`next.config.mjs` の `headers()`、`/share` と `/api/share`）: `Cache-Control: no-store`、`Referrer-Policy: no-referrer`、`X-Robots-Tag: noindex, nofollow`。
+
+### 画面
+- **受け手のページ `/share`**（ログイン不要。`proxy.ts` の対象外、`guardTarget` で除外、右上のロゴは出さない）:
+  - `location.hash` からトークンを取り、`POST /api/share`。トークンは URL の `#` 以降にあるので、サーバーのログや Referer に残らない。
+  - 見出しは固定の「シフトの共有」（名前を出さない）。年月と予定の一覧（日付・曜日・時刻・タイトル）。
+  - 「ICSをダウンロード」（`buildIcs`、カレンダー名「シフト」、ファイル名 `shift-<年月>.ics`）と、予定ごとの「Googleカレンダーに追加」（`googleAddUrl`、新しいタブ、`rel="noopener noreferrer"`）。
+  - 「取り込んだ予定は、共有が無効になっても消えません。シフトが変わったら、もう一度取り込んでください。」と書く。
+  - 無効なときは「このリンクは無効です」だけ。429 のときは「しばらくしてから、もう一度開いてください」。
+- **発行（ホームの「登録済み」）**: サーバー保存のときだけ、各月に「共有リンクを作る」ボタン。押すと `POST /api/shares` → `<origin>/share#<token>` を表示し、「コピー」ボタン（`navigator.clipboard`）と「7日間有効。あとから表示はできません。無効にするには設定へ」を出す。
+- **一覧と無効化（設定）**: サーバー保存のときだけ「共有リンク」の欄。月・作成日時・期限・状態（有効／期限切れ／無効）と、有効なものに「無効にする」。
+
+### テスト
+- 単体: トークン（長さ・形・ハッシュの一致・毎回違う）、`buildShareEvents`（勤務だけ・タイトル・付記を付けない・翌日終了）、`googleAddUrl`（日時の書式・文字のエンコード）、memory の `ShareStore`（未確定は作れない・他人の無効化はできない・期限切れと無効は resolve しない）。
+- API: 発行（未ログイン 401・他人の勤務表 404・未確定 404）、受け手（Origin 違い 403・形が違う／無い／期限切れ／無効が同じ 404・31回目が 429・成功時に名前や記号以外の付記が無い）、ヘッダー。
+- DB（`npm run test:db`）: Neon の `ShareStore` で、他人の行を一覧・無効化できない、利用者の削除で共有も消える、回数の加算が同時でも正しい。
