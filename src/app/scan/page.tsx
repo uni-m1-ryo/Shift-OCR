@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ChangeEvent } from "react";
+import { useState, useSyncExternalStore, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
 import CropEditor, { CanvasView } from "@/components/CropEditor";
 import { canvasToJpeg, drawScaled, loadImage, renderStack, rotateCanvas, toGray } from "@/lib/image/browser";
@@ -27,12 +27,23 @@ function stack(image: HTMLCanvasElement, crop: Crop, maxWidth?: number) {
   return renderStack(image, plan, crop);
 }
 
+// カメラを直接開く指定（capture）は、スマホ・タブレットでだけ効く。パソコンではファイル選択と同じになるので出さない。
+const touchQuery = "(pointer: coarse)";
+function useTouchDevice() {
+  return useSyncExternalStore(onChange => {
+    const query = window.matchMedia(touchQuery);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, () => window.matchMedia(touchQuery).matches, () => false);
+}
+
 const button = "cursor-pointer rounded-xl border border-slate-300 px-4 py-3 font-medium hover:bg-slate-50 disabled:cursor-default disabled:opacity-50";
 const primary = "cursor-pointer rounded-xl bg-teal-700 px-4 py-3 font-bold text-white hover:bg-teal-800 disabled:cursor-default disabled:opacity-50";
 const panel = "grid min-w-0 content-start gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
 
 export default function ScanPage() {
   const router = useRouter();
+  const touch = useTouchDevice();
   const [pending, setPending] = useState<Source | null>(null);
   const [warning, setWarning] = useState("");
   const [scan, setScan] = useState<ReturnType<typeof correct> | null>(null);
@@ -205,10 +216,10 @@ export default function ScanPage() {
               写真・ファイルを選ぶ
               <input aria-label="写真・ファイルを選ぶ" className="sr-only" type="file" accept="image/*" onChange={choose} />
             </label>
-            <label className={button + " text-center has-focus-visible:ring-2"}>
+            {touch && <label className={button + " text-center has-focus-visible:ring-2"}>
               カメラで撮る
               <input aria-label="カメラで撮る" className="sr-only" type="file" accept="image/*" capture="environment" onChange={choose} />
-            </label>
+            </label>}
             <p className="text-sm text-slate-600">画像は端末で切り出します。送信前に範囲を確認できます。</p>
           </>}
           {busy && <p role="status">{busy}</p>}
