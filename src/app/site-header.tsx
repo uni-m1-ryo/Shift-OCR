@@ -1,6 +1,7 @@
 "use client";
 
-// どのページにも出す見出し。右上のロゴを押すとホームに戻る（ログイン画面では出さない）。
+// 右上のロゴ。押すとホームに戻る。
+// ホーム自身・ログイン画面と、ページの中に「ホームに戻る」があるページ（撮影・設定・プライバシー）では出さない。
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -15,9 +16,11 @@ export function Logo({ className = "size-7" }: { className?: string }) {
   </svg>;
 }
 
+const hidden = new Set(["/", "/login", "/scan", "/settings", "/privacy"]);
+
 export function SiteHeader() {
   const pathname = usePathname();
-  if (pathname === "/login") return null;
+  if (hidden.has(pathname)) return null;
   return <header className="border-b border-slate-200 bg-white">
     <div className="mx-auto flex max-w-6xl justify-end px-4 py-2">
       <Link href="/" aria-label="ホームに戻る" title="ホームに戻る"
