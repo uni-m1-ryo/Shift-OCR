@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { MemoryRepository } from "@/adapters/repo/memory";
 import { MemoryShareStore } from "@/adapters/share/memory";
 import { shiftEventId } from "@/domain/eventId";
-import { buildShareEvents, googleAddUrl } from "@/domain/share";
+import { buildIcsWithReport } from "@/domain/ics";
+import { buildShareEvents, googleAddUrl, skippedNotes } from "@/domain/share";
 import type { ScheduleRecord } from "@/ports/repository";
 import type { ResolvedDay } from "@/domain/types";
 import { createShareToken, hashShareToken, isShareToken } from "@/lib/server/share-token";
@@ -25,25 +26,39 @@ it("32バイトの共有トークンを毎回生成し、SHA-256 の16進に変�
   expect(hashShareToken("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
 });
 
-it("勤務だけを付記なしで共有し、翌日終了と予定IDを保つ", () => {
+it("月内に始まる勤務だけを付記なしで共有し、翌月終了を保つ", () => {
   const events = buildShareEvents([
     { ...day, date: "2026-12-28", status: "leave", all_day_leave: true },
     { ...day, date: "2026-12-29", status: "off" },
     { ...day, date: "2026-12-30", label: null },
     day,
-  ], "Asia/Tokyo");
+    { ...day, date: "2026-11-30" },
+    { ...day, date: "2027-01-01" },
+  ], "Asia/Tokyo", "2026-12", "0123456789abcdef");
   expect(events.map(event => event.summary)).toEqual(["勤務", "勤務 夜 +&"]);
   expect(events[1]).toMatchObject({
-    id: shiftEventId(day.date, "shift"), allDay: false, endDateTime: "2027-01-01T06:00:00",
+    id: "share0123456789abcdef" + shiftEventId(day.date, "shift"), allDay: false, endDateTime: "2027-01-01T06:00:00",
   });
 });
 
 it("Google の予定追加 URL は現地日時を使い、記号をエンコードする", () => {
-  const url = new URL(googleAddUrl(buildShareEvents([day], "Asia/Tokyo")[0]!));
+  const url = new URL(googleAddUrl(buildShareEvents([day], "Asia/Tokyo", "2026-12", "0123456789abcdef")[0]!));
   expect(url.origin + url.pathname).toBe("https://calendar.google.com/calendar/render");
   expect(Object.fromEntries(url.searchParams)).toEqual({
     action: "TEMPLATE", text: "勤務 夜 +&", dates: "20261231T223000/20270101T060000", ctz: "Asia/Tokyo",
   });
+});
+
+it("夏時間でICSから除いた勤務だけ開始日を知らせる", () => {
+  const events = buildShareEvents([
+    { ...day, date: "2026-03-28" },
+    { ...day, date: "2026-03-29", start: "02:30", ends_next_day: false },
+  ], "Europe/Berlin", "2026-03", "0123456789abcdef");
+  const { skipped } = buildIcsWithReport(events, { calendarName: "シフト" });
+  expect(skippedNotes(events, skipped)).toEqual([
+    "2026-03-29 は夏時間の切替で時刻が存在しないため、ICSに入っていません。",
+  ]);
+  expect(skippedNotes(events, [])).toEqual([]);
 });
 
 describe("MemoryShareStore", () => {
@@ -63,7 +78,10 @@ describe("MemoryShareStore", () => {
     expect(link).not.toBeNull();
     expect(await store.list("b")).toEqual([]);
     expect(await store.revoke("b", link!.id)).toBe(false);
-    expect((await store.resolve("hash", now))?.days).toEqual([day]);
+    expect(await store.resolve("hash", now)).toMatchObject({ user_id: "a", schedule_id: "s", days: [day] });
+    await repo.saveSchedule({ ...confirmed, year_month: "2027-01" });
+    expect(await store.resolve("hash", now)).toBeNull();
+    await repo.saveSchedule(confirmed);
     expect(await store.resolve("hash", expires)).toBeNull();
     await repo.saveSchedule(draft);
     expect(await store.resolve("hash", now)).toBeNull();

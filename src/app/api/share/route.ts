@@ -31,9 +31,12 @@ export async function POST(req: Request) {
     if (body instanceof Response) return json({ error: "invalid" }, 404);
     const share = await store.resolve(hashShareToken(body.token), new Date());
     if (!share) return json({ error: "invalid" }, 404);
+    const uidPrefix = createHash("sha256")
+      .update(secret + ":share-uid:" + share.user_id + ":" + share.schedule_id)
+      .digest("hex").slice(0, 16);
     return json({
       year_month: share.year_month,
-      events: buildShareEvents(share.days, share.timezone),
+      events: buildShareEvents(share.days, share.timezone, share.year_month, uidPrefix),
     }, 200);
   } catch {
     return json({ error: "server_error" }, 500);

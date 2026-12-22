@@ -1,7 +1,6 @@
 import { DEFAULT_SETTINGS } from "@/domain/defaultLegend";
-import type { ResolvedDay } from "@/domain/types";
 import { getPool } from "@/lib/server/db";
-import type { ShareLink, ShareStore } from "@/ports/share";
+import type { ResolvedShare, ShareLink, ShareStore } from "@/ports/share";
 
 type LinkRow = Omit<ShareLink, "created_at" | "expires_at" | "revoked_at"> & {
   created_at: Date;
@@ -23,15 +22,10 @@ export class NeonShareStore implements ShareStore {
 
   async create(userId: string, scheduleId: string, tokenHash: string, expiresAt: Date) {
     const { rows } = await this.pool.query<LinkRow>(
-      `with target as (
-         select user_id, id, year_month from schedules
-         where user_id = $1 and id = $2 and status = 'confirmed'
-       ), added as (
-         insert into share_links (user_id, schedule_id, token_hash, expires_at)
-         select user_id, id, $3, $4 from target
-         returning id, schedule_id, created_at, expires_at, revoked_at
-       )
-       select added.*, target.year_month from added join target on target.id = added.schedule_id`,
+      `insert into share_links (user_id, schedule_id, year_month, token_hash, expires_at)
+       select user_id, id, year_month, $3, $4 from schedules
+       where user_id = $1 and id = $2 and status = 'confirmed'
+       returning id, schedule_id, year_month, created_at, expires_at, revoked_at`,
       [userId, scheduleId, tokenHash, expiresAt],
     );
     return rows[0] ? toLink(rows[0]) : null;
@@ -39,9 +33,8 @@ export class NeonShareStore implements ShareStore {
 
   async list(userId: string) {
     const { rows } = await this.pool.query<LinkRow>(
-      `select l.id, l.schedule_id, s.year_month, l.created_at, l.expires_at, l.revoked_at
-       from share_links l join schedules s on s.id = l.schedule_id and s.user_id = l.user_id
-       where l.user_id = $1 order by l.created_at desc`,
+      `select id, schedule_id, year_month, created_at, expires_at, revoked_at
+       from share_links where user_id = $1 order by created_at desc`,
       [userId],
     );
     return rows.map(toLink);
@@ -57,13 +50,14 @@ export class NeonShareStore implements ShareStore {
   }
 
   async resolve(tokenHash: string, now: Date) {
-    const { rows } = await this.pool.query<{ year_month: string; days: ResolvedDay[]; timezone: string }>(
-      `select s.year_month, coalesce(p.settings->>'timezone', $3) as timezone,
+    const { rows } = await this.pool.query<ResolvedShare>(
+      `select l.user_id, l.schedule_id, l.year_month, coalesce(p.settings->>'timezone', $3) as timezone,
          coalesce((select jsonb_agg(d.data order by d.position) from shifts d
                    where d.schedule_id = s.id and d.user_id = s.user_id), '[]') as days
        from share_links l join schedules s on s.id = l.schedule_id and s.user_id = l.user_id
        left join profiles p on p.user_id = l.user_id
-       where l.token_hash = $1 and l.revoked_at is null and l.expires_at > $2 and s.status = 'confirmed'`,
+       where l.token_hash = $1 and l.revoked_at is null and l.expires_at > $2 and s.year_month = l.year_month
+         and s.status = 'confirmed'`,
       [tokenHash, now, DEFAULT_SETTINGS.timezone],
     );
     return rows[0] ?? null;

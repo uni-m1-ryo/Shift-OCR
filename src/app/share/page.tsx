@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { buildIcs } from "@/domain/ics";
-import { googleAddUrl } from "@/domain/share";
+import { buildIcsWithReport } from "@/domain/ics";
+import { googleAddUrl, skippedNotes } from "@/domain/share";
 import { resolveShare, type SharedMonth } from "@/lib/share-client";
 
 function download(month: SharedMonth) {
-  const ics = buildIcs(month.events, { calendarName: "シフト" });
+  const { ics, skipped } = buildIcsWithReport(month.events, { calendarName: "シフト" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar;charset=utf-8" }));
   link.download = "shift-" + month.year_month + ".ics";
@@ -14,10 +14,12 @@ function download(month: SharedMonth) {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  return skippedNotes(month.events, skipped);
 }
 
 export default function SharePage() {
   const [result, setResult] = useState<SharedMonth | string>();
+  const [notes, setNotes] = useState<string[]>([]);
   useEffect(() => {
     let request: AbortController;
     function load() {
@@ -25,6 +27,7 @@ export default function SharePage() {
       request = new AbortController();
       const { signal } = request;
       setResult(undefined);
+      setNotes([]);
       resolveShare(location.hash.slice(1), signal).then(value => {
         if (!signal.aborted) setResult(value);
       }).catch(() => {
@@ -45,7 +48,8 @@ export default function SharePage() {
         <h1 className="text-2xl font-bold">シフトの共有</h1>
         <h2 className="text-xl font-bold">{result.year_month}</h2>
         <button className="rounded-xl bg-teal-700 px-4 py-3 font-bold text-white hover:bg-teal-800"
-          onClick={() => download(result)}>ICSをダウンロード</button>
+          onClick={() => setNotes(download(result))}>ICSをダウンロード</button>
+        {notes.length > 0 && <div role="status">{notes.map(note => <p key={note}>{note}</p>)}</div>}
         <p>取り込んだ予定は、共有が無効になっても消えません。シフトが変わったら、もう一度取り込んでください。</p>
         {!result.events.length && <p>予定はありません。</p>}
         <ul className="divide-y divide-slate-200">

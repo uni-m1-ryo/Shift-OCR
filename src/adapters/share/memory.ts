@@ -36,12 +36,14 @@ export class MemoryShareStore implements ShareStore {
   }
 
   async resolve(tokenHash: string, now: Date) {
-    const link = this.links.get(tokenHash)?.link;
-    if (!link || link.revoked_at || Date.parse(link.expires_at) <= now.getTime()) return null;
+    const row = this.links.get(tokenHash);
+    if (!row) return null;
+    const { userId, link } = row;
+    if (link.revoked_at || Date.parse(link.expires_at) <= now.getTime()) return null;
     const schedule = await this.repo.getSchedule(link.schedule_id);
-    if (schedule?.status !== "confirmed") return null;
+    if (schedule?.status !== "confirmed" || schedule.year_month !== link.year_month) return null;
     const { timezone } = await this.repo.getSettings();
-    return { year_month: schedule.year_month, days: schedule.days, timezone };
+    return { user_id: userId, schedule_id: link.schedule_id, year_month: link.year_month, days: schedule.days, timezone };
   }
 
   async hit(key: string, windowStart: Date) {

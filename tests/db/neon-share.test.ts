@@ -3,6 +3,7 @@ import { Pool } from "@neondatabase/serverless";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { NeonRepository } from "@/adapters/repo/neon";
 import { NeonShareStore } from "@/adapters/share/neon";
+import { buildShareEvents } from "@/domain/share";
 import { DEFAULT_SETTINGS } from "@/domain/defaultLegend";
 import { createShareToken, hashShareToken } from "@/lib/server/share-token";
 import type { ScheduleRecord } from "@/ports/repository";
@@ -40,7 +41,8 @@ describe.skipIf(!connectionString)("NeonShareStore", () => {
     try {
       await repo.saveSchedule(schedule);
       expect(await store.create(owner, schedule.id, hash, expires)).toBeNull();
-      await repo.saveSchedule({ ...schedule, status: "confirmed", confirmed_at: now.toISOString() });
+      const confirmed = { ...schedule, status: "confirmed" as const, confirmed_at: now.toISOString() };
+      await repo.saveSchedule(confirmed);
       expect(await store.create(other, schedule.id, hash, expires)).toBeNull();
       const link = await store.create(owner, schedule.id, hash, expires);
       expect(link).toMatchObject({ schedule_id: schedule.id, expires_at: expires.toISOString() });
@@ -48,11 +50,20 @@ describe.skipIf(!connectionString)("NeonShareStore", () => {
       expect(await store.list(other)).toEqual([]);
       expect(await store.revoke(other, link!.id)).toBe(false);
       expect(await store.resolve(hash, now)).toEqual({
+        user_id: owner, schedule_id: schedule.id,
         year_month: schedule.year_month, days: schedule.days, timezone: DEFAULT_SETTINGS.timezone,
       });
       expect(await store.resolve(hash, expires)).toBeNull();
       await repo.saveSettings({ ...DEFAULT_SETTINGS, timezone: "Europe/Berlin" });
       expect((await store.resolve(hash, now))?.timezone).toBe("Europe/Berlin");
+      await repo.saveSchedule({ ...confirmed, days: [...schedule.days, { ...schedule.days[0]!, date: "2027-01-01" }] });
+      const shared = (await store.resolve(hash, now))!;
+      const events = buildShareEvents(shared.days, shared.timezone, shared.year_month, "0123456789abcdef");
+      expect(events.map(event => event.startDateTime)).toEqual(["2026-12-01T09:00:00"]);
+      await repo.saveSchedule({ ...confirmed, year_month: "2027-01" });
+      expect(await store.resolve(hash, now)).toBeNull();
+      expect(await store.list(owner)).toEqual([link]);
+      await repo.saveSchedule(confirmed);
       expect(await store.revoke(owner, link!.id)).toBe(true);
       expect(await store.resolve(hash, now)).toBeNull();
       await pool.query("delete from auth_user where id = $1", [owner]);

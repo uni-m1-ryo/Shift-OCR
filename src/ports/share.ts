@@ -9,10 +9,18 @@ export interface ShareLink {
   revoked_at: string | null;
 }
 
+export interface ResolvedShare {
+  user_id: string;
+  schedule_id: string;
+  year_month: string;
+  days: ResolvedDay[];
+  timezone: string;
+}
+
 export interface ShareStore {
   create(userId: string, scheduleId: string, tokenHash: string, expiresAt: Date): Promise<ShareLink | null>;
   list(userId: string): Promise<ShareLink[]>;
   revoke(userId: string, id: string): Promise<boolean>;
-  resolve(tokenHash: string, now: Date): Promise<{ year_month: string; days: ResolvedDay[]; timezone: string } | null>;
+  resolve(tokenHash: string, now: Date): Promise<ResolvedShare | null>;
   hit(key: string, windowStart: Date): Promise<number>;
 }

@@ -31,6 +31,7 @@ beforeEach(async () => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-12-01T00:09:59Z"));
   vi.stubEnv("BETTER_AUTH_URL", origin);
+  vi.stubEnv("BETTER_AUTH_SECRET", undefined);
   vi.stubEnv("AUTH_SECRET", "test-secret");
   repo = new MemoryRepository();
   await repo.saveSchedule(schedule);
@@ -104,10 +105,35 @@ it("ログインなしで勤務だけを返し、名前や付記を含めない"
   currentUser.mockResolvedValue(null);
   const body = await check(receive(token), 200);
   expect(body).toEqual({
-    year_month: schedule.year_month, events: buildShareEvents(schedule.days, (await repo.getSettings()).timezone),
+    year_month: schedule.year_month,
+    events: buildShareEvents(schedule.days, (await repo.getSettings()).timezone, schedule.year_month,
+      hashShareToken("test-secret:share-uid:owner:s_1").slice(0, 16)),
   });
   expect(body.events[0].summary).toBe("勤務 D");
-  expect(JSON.stringify(body)).not.toMatch(/山田|祝給|private@example/);
+  expect(JSON.stringify(body)).not.toMatch(/山田|祝給|private@example|user_id|schedule_id|owner|s_1/);
+});
+
+it("再発行しても予定IDは同じで、勤務表か持ち主が変わると異なる", async () => {
+  async function eventId(id = schedule.id) {
+    const { token } = await check(issue(id), 201);
+    return (await check(receive(token), 200)).events[0].id;
+  }
+  const first = await eventId();
+  expect(await eventId()).toBe(first);
+  await repo.saveSchedule({ ...schedule, id: "s_2" });
+  expect(await eventId("s_2")).not.toBe(first);
+  currentUser.mockResolvedValue({ ...user, id: "other" });
+  expect(await eventId()).not.toBe(first);
+});
+
+it("発行月外の勤務を除き、勤務表の月が変われば無効にする", async () => {
+  const { token } = await check(issue(), 201);
+  await repo.saveSchedule({ ...schedule, days: [...schedule.days, { ...schedule.days[0]!, date: "2027-01-01" }] });
+  const { events } = await check(receive(token), 200);
+  expect(events).toHaveLength(1);
+  expect(events[0].startDateTime).toBe("2026-12-01T09:00:00");
+  await repo.saveSchedule({ ...schedule, year_month: "2027-01" });
+  expect(await check(receive(token), 404)).toEqual({ error: "invalid" });
 });
 
 it("別 Origin は拒否し、不正な本文・該当なし・未確定・期限切れを同じ応答にする", async () => {
