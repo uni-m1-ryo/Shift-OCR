@@ -458,3 +458,30 @@ interface ShareStore {
 - 単体: トークン（長さ・形・ハッシュの一致・毎回違う）、`buildShareEvents`（勤務だけ・タイトル・付記を付けない・翌日終了）、`googleAddUrl`（日時の書式・文字のエンコード）、memory の `ShareStore`（未確定は作れない・他人の無効化はできない・期限切れと無効は resolve しない）。
 - API: 発行（未ログイン 401・他人の勤務表 404・未確定 404）、受け手（Origin 違い 403・形が違う／無い／期限切れ／無効が同じ 404・31回目が 429・成功時に名前や記号以外の付記が無い）、ヘッダー。
 - DB（`npm run test:db`）: Neon の `ShareStore` で、他人の行を一覧・無効化できない、利用者の削除で共有も消える、回数の加算が同時でも正しい。
+
+### M2 の追補：レビューの指摘への対応（2026-12-22）
+
+Codex の adversarial review（`--base dc6782a`）の3点。どれもコードで事実を確かめた。
+
+**1. 共有の予定の UID が、持ち主が違っても同じになる（high）**
+- 原因: 共有用の予定 ID は `shiftEventId`（日付と種類だけ）。ICS の UID になるので、受け手が2人分を同じカレンダーに取り込むと、同じ日の予定が重なって上書きされうる。
+- 変更:
+  - `ShareStore.resolve` の戻り値に `user_id` と `schedule_id` を足す（API の応答には出さない）。
+  - `POST /api/share` で、`SHA-256(秘密の値 + ":share-uid:" + user_id + ":" + schedule_id)` の16進の先頭16文字を接頭辞にする。秘密の値は回数制限と同じもの。勤務表ごとに決まるので、リンクを作り直しても変わらない。持ち主は推測できない。
+  - `buildShareEvents(days, timeZone, yearMonth, uidPrefix)`: 予定 ID を `share<uidPrefix><shiftEventId>`（英小文字と数字だけ）にする。
+- テスト: 持ち主か勤務表が違えば ID が違い、同じなら同じ（リンクを作り直しても同じ）。応答に user_id・schedule_id が無い。
+
+**2. リンクが、共有した月の外の日を見せうる（high）**
+- 原因: リンクは勤務表の ID にだけひも付く。勤務表の保存 API は `year_month` の変更と、月の外の日付を受け付けるので、発行後に月が変わったり、別の月の日が混じったりすると、新しく共有を決めないまま見せてしまう。
+- 変更:
+  - `db/migrations/004_share_month.sql`: `share_links` に `year_month text` を足し、今ある行は `schedules` から埋めて `not null` にする。
+  - `create` は、発行したときの勤務表の `year_month` を保存する。
+  - `resolve` は、勤務表の今の `year_month` がリンクの `year_month` と同じときだけ返す（違えば無効と同じ扱い）。返す `year_month` はリンクのもの。
+  - `buildShareEvents` は、開始日がその月にある勤務だけを返す（月の外の日は捨てる。前月末からの夜勤の翌日終了は、開始日が前月なので入らない）。
+  - memory の実装も同じ動きにする。
+- テスト: 発行後に勤務表の年月を変えると無効になる。月の外の日が混じっても返さない（単体・API・DB）。
+
+**3. 受け手の ICS が、存在しない時刻の予定を黙って落とす（medium）**
+- 原因: `/share` の ICS は `buildIcs` を使い、夏時間で存在しない時刻の予定を、知らせずに除いている。持ち主が確定後にタイムゾーンを変えると起こりうる。
+- 変更: `buildIcsWithReport` を使い、除いた予定があれば「<日付> は夏時間の切替で時刻が存在しないため、ICSに入っていません。」をダウンロードの後に出す（持ち主の登録画面と同じ書き方）。
+- テスト: 除いた予定があるときの文言は、文言を作る小さな純粋関数にして単体テストする（`src/domain/share.ts` に `skippedNotes(events, skipped)` など）。
