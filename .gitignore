@@ -11,3 +11,4 @@ data/
 *.tsbuildinfo
 next-env.d.ts
 .playwright/
+docs/note.md
